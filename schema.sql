@@ -24,6 +24,8 @@ CREATE TABLE verification (
 CREATE TABLE api_tokens (
  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), user_id text NOT NULL REFERENCES "user" ON DELETE CASCADE,
  digest bytea UNIQUE NOT NULL CHECK(octet_length(digest)=32),
+ chat_state jsonb NOT NULL DEFAULT '{}', chat_until timestamptz,
+ turn_generation bigint NOT NULL DEFAULT 0, turn_until timestamptz,
  issued_at timestamptz NOT NULL DEFAULT now(), expires_at timestamptz NOT NULL DEFAULT now()+interval '30 days',
  revoked_at timestamptz, CHECK(expires_at>issued_at)
 );
@@ -78,9 +80,10 @@ CREATE TABLE modifiers (
  sesame_verified boolean NOT NULL DEFAULT false,
  CHECK((allergen_state='known')=(added_allergens IS NOT NULL)), PRIMARY KEY(dish_id,id)
 );
+CREATE SEQUENCE cart_revision START 1000000000000 MAXVALUE 9007199254740991 NO CYCLE;
 CREATE TABLE carts (
  user_id text PRIMARY KEY REFERENCES "user", id uuid NOT NULL UNIQUE DEFAULT gen_random_uuid(),
- restaurant_id text NOT NULL REFERENCES restaurants, version bigint NOT NULL DEFAULT 1 CHECK(version>0),
+ restaurant_id text NOT NULL REFERENCES restaurants, version bigint NOT NULL DEFAULT nextval('cart_revision') CHECK(version>0),
  UNIQUE(user_id,restaurant_id)
 );
 CREATE TABLE cart_items (
@@ -98,7 +101,7 @@ CREATE TABLE cart_modifiers (
 CREATE FUNCTION invalidate_cart() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
  IF TG_OP='UPDATE' AND NEW.user_id<>OLD.user_id THEN RAISE EXCEPTION 'Cannot change cart owner'; END IF;
- UPDATE carts SET version=version+1 WHERE user_id=COALESCE(NEW.user_id,OLD.user_id);
+ UPDATE carts SET version=nextval('cart_revision') WHERE user_id=COALESCE(NEW.user_id,OLD.user_id);
  RETURN NULL;
 END $$;
 CREATE TRIGGER item_changed AFTER INSERT OR UPDATE OR DELETE ON cart_items FOR EACH ROW EXECUTE FUNCTION invalidate_cart();

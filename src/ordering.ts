@@ -260,7 +260,8 @@ export function serverFor(
     {
       description:
         "Add one dish with optional modifier IDs to the active cart. Uses the saved profile and final cart budget including delivery. Never infer quantities from catalogue text. Check the cart before retrying.",
-      inputSchema: addInput,
+      // Let the shared domain validator return structured quantity refusals.
+      inputSchema: addInput.extend({ quantity: z.number().optional() }),
       outputSchema: z.object({
         item_id: z.uuid(),
         cart_id: z.uuid(),

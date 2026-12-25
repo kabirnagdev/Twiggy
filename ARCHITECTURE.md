@@ -5,7 +5,7 @@
 ```mermaid
 flowchart LR
   UI[Browser chat] -->|POST /api/chat| Agent[Genie controller]
-  Agent -->|SDK over loopback HTTP| MCP[POST /mcp]
+  Agent -->|Streamable HTTP SDK| MCP[POST /mcp]
   Client[External MCP client] -->|Bearer token| MCP
   Web[HTTP client] --> API[Cart, orders and tokens]
   Human[Account holder] --> Review[Browser review form]
@@ -19,7 +19,7 @@ flowchart LR
   Agent -. optional interpretation .-> LLM[Configured model endpoint]
 ```
 
-One Fastify process hosts the routes, UI and agent. [app.ts](src/app.ts) wires authentication and routes. [ordering.ts](src/ordering.ts) adapts the official MCP SDK to POST requests. [genie.ts](src/genie.ts) translates messages to tool calls and streams newline-delimited JSON events. The agent passes the incoming authorization header to its loopback client. It has no direct database access.
+One Fastify process hosts the routes, UI and agent. [app.ts](src/app.ts) wires authentication and routes. [ordering.ts](src/ordering.ts) adapts the official MCP SDK to POST requests. [genie.ts](src/genie.ts) translates messages to tool calls and streams newline-delimited JSON events. On Vercel or without a listening port, the SDK sends POST requests through Fastify injection to the same authenticated /mcp route. Local listeners use loopback HTTP. Both paths forward the caller’s authorization header. The agent performs commerce operations only through MCP.
 
 **Shared rule ownership.** Both HTTP and MCP adapters call [services](src/domain.ts) bound to the authenticated owner and clock. [catalog.ts](src/catalog.ts) handles eligibility searches, time zones and ETA. [guardrails.ts](src/guardrails.ts) provides food, quantity, opening and money checks. [checkout.ts](src/checkout.ts) handles transactional cart changes, validation, quotes, approval and placement. Zod checks input shapes. PostgreSQL adds independent integrity checks. Some transport validation happens before a service can return its structured refusal.
 
@@ -38,7 +38,7 @@ The [schema](schema.sql) is authoritative. Prices, fees and budgets are integer 
 | `checkout_quotes` | User, cart identity and version, restaurant, address, snapshots, digest, total, expiry and two approval timestamps. |
 | `orders`, `order_items`, `order_history` | One order per user and quote. Lines preserve unit prices and modifier snapshots. History records status, sequence and time. Order reads join the quote for total and address. |
 
-The cart and profile persist across logins. The controller stores pending quotes, option lists and address selection in process memory keyed by a token digest. Inactive entries are cleaned up on chat requests after 30 minutes. Restarting or changing tokens can require a new preview. A process-local active flag serializes turns per token.
+The cart and profile persist across logins. [Conversation storage](src/conversation.ts) scopes choices, pending quote references and address selection to the authenticated account and token row. Each turn leases that row for up to two minutes using database time. Concurrent requests for the same token return 409. Only the current generation can save state. A takeover discards interrupted state. After 30 idle minutes state is ignored and cleared on the next turn. This is logical expiry, not scheduled data deletion. A new token starts a separate conversation.
 
 ## Order state machine
 
@@ -76,11 +76,11 @@ The database trigger `enforce_transition` checks history inserts. Only `placed` 
 
 ## Trade-offs
 
-A single process and one database keep the demo small. Loopback MCP adds serialization overhead but exercises the external tool boundary. Database snapshots and row revisions can invalidate a quote after a harmless update. Process-local conversation state simplifies deployment but does not coordinate multiple replicas. The deterministic controller costs no model tokens and handles a limited vocabulary. Setting `GENIE_MODEL` and `GENIE_LLM_URL` enables optional function calling for some unrecognized requests. `GENIE_LLM_KEY` supplies a provider credential if needed. The [prompt](src/system.txt) is separate from the purchase controls.
+A single process and one database keep the demo small. Loopback MCP adds serialization overhead but exercises the external tool boundary. Database snapshots and row revisions can invalidate a quote after a harmless update. Persisting state adds database writes. The lease fences conversation writes, while cart revisions and quote locks protect individual commerce operations. A turn and its tool calls are separate transactions. The deterministic controller costs no model tokens and handles a limited vocabulary. Setting `GENIE_MODEL` and `GENIE_LLM_URL` enables optional function calling for some unrecognized requests. `GENIE_LLM_KEY` supplies a provider credential if needed. The [prompt](src/system.txt) is separate from the purchase controls.
 
 ## Known limits
 
-- The [separate attack suite](grader/REPORT.md) found a delayed addition can target a replacement cart when versions coincide. Three malformed quantities are rejected by SDK validation without the expected structured recovery fields.
+- [Historical findings](grader/REPORT.md) 24–27 have local [mock regression coverage](tests/serverless.test.ts). Cart revisions now use a noncycling sequence, and out-of-range numeric additions reach domain validation. All 30 attack tests passed against isolated local PostgreSQL with simulated orders.
 - The demo helper provisions a profile and address through Docker. There is no general address management UI, OAuth provider, public HTTPS deployment, payment processor or courier integration here.
 - The standard seed lacks sesame certification. A saved sesame restriction can therefore block the entire catalogue. Chat cannot relax the profile.
 - The [evaluation](eval/COMPARISON.md) uses fixed clocks, scripted choices and the deterministic controller. Some recognition checks use text patterns. Recorded failures include missing local matches and fruit custard omitted from the dessert pattern. These scores do not establish safety for every client or menu.

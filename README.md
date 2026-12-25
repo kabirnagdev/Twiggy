@@ -95,4 +95,10 @@ The command replaces `eval-results/summary.md`, `failures.md` and `results.json`
 | Targeted scenarios | 105/105 | 100% | 0 |
 | Total | 207/225 | 92% | 0 |
 
-The [recorded comparison](eval/COMPARISON.md) averaged 5.51 MCP calls and 89 ms chat time per trial (p95 175 ms), with $0 external model cost. Timings vary. Twelve trials lacked eligible results and six custard orders failed a name-based grading check. The [separate MCP attack suite](grader/REPORT.md) has four known failures. See [limitations](ARCHITECTURE.md#known-limits) before exposing the service.
+The [recorded comparison](eval/COMPARISON.md) averaged 5.51 MCP calls and 89 ms chat time per trial (p95 175 ms), with $0 external model cost. Timings vary. Twelve trials lacked eligible results and six custard orders failed a name-based grading check. The [earlier attack report](grader/REPORT.md) lists four failures. [Local mock tests](tests/serverless.test.ts) cover the fixes. All 30 attack tests passed against isolated local PostgreSQL with simulated orders. See [limitations](ARCHITECTURE.md#known-limits) before exposing the service.
+
+## Vercel preparation
+
+Use the Fastify preset and Node 24. The app reads DATABASE_URL, BETTER_AUTH_SECRET and the exact public HTTPS BASE_URL. Existing PostgreSQL installations require [the chat and cart migration](migrations/001-chat-and-cart.sql) before serving this version. Fresh installations use schema.sql followed by the seed script. Run database setup separately with a direct connection. Vercel builds do not bootstrap or seed the database. Docker bootstrap applies the compatibility migration to existing catalogues. Keep preview and production data separate.
+
+The agent uses the authenticated MCP route in-process on Vercel. The external endpoint remains POST /mcp. A token's pending choices expire after 30 minutes of inactivity, and quotes still expire after ten minutes. No payment provider is connected.

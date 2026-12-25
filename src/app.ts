@@ -1,9 +1,10 @@
 import { Refusal } from "./guardrails.ts";
 import { genie } from "./genie.ts";
+import { conversations } from "./conversation.ts";
 import Fastify from "fastify";
 import { betterAuth } from "better-auth";
 import { z } from "zod";
-import type { Pool } from "pg";
+import { Pool } from "pg";
 import { identify, issue, services } from "./domain.ts";
 import { ordering } from "./ordering.ts";
 
@@ -79,7 +80,7 @@ export function build(
     return login.user.id;
   }
   ordering(app, db, new URL(baseURL).origin, secret, authenticate, clock);
-  genie(app);
+  genie(app, conversations(db));
   app.post("/api/login", async (req, res) => {
     return res.send(
       await issue(db, await authenticate(credentials.parse(req.body))),
@@ -145,4 +146,24 @@ export function build(
     { prefix: "/api" },
   );
   return app;
+}
+
+export async function start() {
+  const db = new Pool({
+    connectionTimeoutMillis: 2000,
+    statement_timeout: 5000,
+    connectionString: z.string().min(1).parse(process.env.DATABASE_URL),
+  });
+  const app = build(
+    db,
+    z.string().min(32).parse(process.env.BETTER_AUTH_SECRET),
+    process.env.BASE_URL ?? "http://localhost:3000",
+  );
+  app.addHook("onClose", async () => db.end());
+  await app.listen({ host: process.env.HOST ?? "127.0.0.1", port: 3000 });
+}
+
+// Vercel loads src/app directly. Local commands use src/main.ts.
+if (process.env.VERCEL === "1" && !process.argv.includes("--migrate")) {
+  await start();
 }

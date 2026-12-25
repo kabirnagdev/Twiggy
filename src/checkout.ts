@@ -365,6 +365,15 @@ export function checkout(db: Pool, user: string, clock: () => Date) {
       }),
     addToCart: async (input: unknown) => {
       const parsed = addInput.safeParse(input);
+      if (
+        !parsed.success &&
+        parsed.error.issues.some((issue) => issue.path[0] === "quantity")
+      )
+        throw new Refusal(
+          "INVALID_INPUT",
+          "Invalid quantity.",
+          "Choose a positive whole quantity within the cart limit.",
+        );
       if (!parsed.success)
         throw new Refusal(
           "INVALID_INPUT",

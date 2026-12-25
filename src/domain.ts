@@ -8,13 +8,17 @@ export { filterMenu, openAt, eta } from "./catalog.ts";
 const digest = (token: string) => createHash("sha256").update(token).digest();
 
 export async function identify(db: Pool, header?: string) {
+  return (await authenticatedToken(db, header))?.user_id;
+}
+
+export async function authenticatedToken(db: Pool, header?: string) {
   const token = /^Bearer (tg_[A-Za-z0-9_-]{43})$/i.exec(header ?? "")?.[1];
   if (!token) return;
-  const result = await db.query(
-    "SELECT user_id FROM api_tokens WHERE digest=$1 AND revoked_at IS NULL AND expires_at>now()",
+  const result = await db.query<{ id: string; user_id: string }>(
+    "SELECT id,user_id FROM api_tokens WHERE digest=$1 AND revoked_at IS NULL AND expires_at>now()",
     [digest(token)],
   );
-  return result.rows[0]?.user_id as string | undefined;
+  return result.rows[0];
 }
 
 // Only invoked after successful Better Auth login.

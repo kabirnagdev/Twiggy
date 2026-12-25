@@ -2,7 +2,7 @@ import {
   Client,
   StreamableHTTPClientTransport,
 } from "@modelcontextprotocol/client";
-import { createHash } from "node:crypto";
+import type { conversations } from "./conversation.ts";
 import { readFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
@@ -18,8 +18,6 @@ type State = {
   swap?: string;
   quantity?: number;
   targetQuantity?: number;
-  active?: boolean;
-  last: number;
 };
 class ToolError extends Error {
   code: string;
@@ -168,7 +166,12 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
       !Number.isInteger(q.eta_min)
     )
       throw Error("Incomplete quote");
-    state.pending = { ...q, cart_id: cart.cart_id, version: cart.version };
+    state.pending = {
+      confirmation_id: q.confirmation_id,
+      approval_url: q.approval_url,
+      cart_id: cart.cart_id,
+      version: cart.version,
+    };
     send({ approval_url: q.approval_url });
     return (
       q.items
@@ -608,8 +611,10 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
   return choose(data.matches.slice(0, 5), undefined, count);
 }
 
-export function genie(app: FastifyInstance) {
-  const states = new Map<string, State>();
+export function genie(
+  app: FastifyInstance,
+  begin: ReturnType<typeof conversations>,
+) {
   app.get("/", async (_req, res) =>
     res
       .type("text/html; charset=utf-8")
@@ -636,16 +641,15 @@ export function genie(app: FastifyInstance) {
         }),
       ])
       .parse(req.body);
-    const key = createHash("sha256").update(auth).digest("hex");
-    for (const [id, s] of states)
-      if (!s.active && Date.now() - s.last > 1800000) states.delete(id);
-    const state: State = states.get(key) ?? { last: Date.now() };
-    if (state.active)
+    const session = await begin(auth);
+    if (session === "unauthorized")
+      return res.code(401).send({ error: "Sign in first" });
+    if (session === "busy")
       return res.code(409).send({ error: "Wait for the current turn." });
-    state.active = true;
-    state.last = Date.now();
-    states.set(key, state);
-    const port = req.raw.socket.localPort;
+    const state: State = session.state;
+    const port =
+      process.env.VERCEL === "1" ? undefined : req.raw.socket?.localPort;
+    const internal = !port;
     const client = new Client({ name: "genie", version: "1.0.0" });
     res.hijack();
     res.raw.writeHead(200, {
@@ -657,8 +661,39 @@ export function genie(app: FastifyInstance) {
     try {
       await client.connect(
         new StreamableHTTPClientTransport(
-          new URL("http://127.0.0.1:" + port + "/mcp"),
+          new URL(
+            internal
+              ? "https://twiggy.invalid/mcp"
+              : "http://127.0.0.1:" + port + "/mcp",
+          ),
           {
+            // Fastify injection traverses the actual /mcp auth and SDK handler.
+            // Never send the user's bearer to a public host or follow redirects.
+            fetch: internal
+              ? async (url, init) => {
+                  if (
+                    String(url) !== "https://twiggy.invalid/mcp" ||
+                    init?.method !== "POST"
+                  )
+                    return new Response(null, { status: 405 });
+                  const headers = new Headers(init.headers);
+                  headers.set("authorization", auth);
+                  const response = await app.inject({
+                    method: "POST",
+                    url: "/mcp",
+                    headers: Object.fromEntries(headers),
+                    payload:
+                      typeof init.body === "string" ? init.body : undefined,
+                  });
+                  const out = new Headers();
+                  for (const [name, value] of Object.entries(response.headers))
+                    if (typeof value === "string") out.set(name, value);
+                  return new Response(response.body || null, {
+                    status: response.statusCode,
+                    headers: out,
+                  });
+                }
+              : undefined,
             requestInit: {
               headers: { authorization: auth },
               redirect: "error",
@@ -720,7 +755,14 @@ export function genie(app: FastifyInstance) {
             : "I couldn’t verify the result. Check the cart or order history before retrying.",
       });
     } finally {
-      state.active = false;
+      try {
+        await session.finish(state);
+      } catch {
+        send({
+          error:
+            "The conversation expired. Check your cart and order history before retrying.",
+        });
+      }
       res.raw.end();
       await client.close().catch(() => {});
     }

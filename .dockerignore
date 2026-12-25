@@ -4,5 +4,7 @@
 !src/
 !src/**
 !schema.sql
+!migrations/
+!migrations/**
 !1797832421911-twiggy_genie_v1/
 !1797832421911-twiggy_genie_v1/**
