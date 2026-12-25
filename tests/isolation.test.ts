@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import { randomBytes, randomUUID, createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import type { Pool } from "pg";
-import { build } from "../src/app.ts";
+import { build } from "../src/factory.ts";
 import Fastify from "fastify";
 
 test("two independent logins and every commerce route", async () => {

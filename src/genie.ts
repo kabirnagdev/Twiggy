@@ -7,7 +7,6 @@ import { readFileSync } from "node:fs";
 import type { FastifyInstance } from "fastify";
 import { z } from "zod";
 
-const prompt = readFileSync(new URL("./system.txt", import.meta.url), "utf8");
 type Data = Record<string, any>;
 type Call = (tool: string, args?: Data) => Promise<Data>;
 type Send = (event: Data) => void;
@@ -66,6 +65,7 @@ const intent = z.strictObject({
 // Optional language parser. No bearer credentials, catalogue data or purchase authority.
 async function interpret(text: string) {
   if (!process.env.GENIE_MODEL || !process.env.GENIE_LLM_URL) return;
+  const prompt = readFileSync(new URL("./system.txt", import.meta.url), "utf8");
   const response = await fetch(process.env.GENIE_LLM_URL, {
     method: "POST",
     signal: AbortSignal.timeout(12000),
@@ -614,6 +614,7 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
 export function genie(
   app: FastifyInstance,
   begin: ReturnType<typeof conversations>,
+  hosted = false,
 ) {
   app.get("/", async (_req, res) =>
     res
@@ -647,8 +648,7 @@ export function genie(
     if (session === "busy")
       return res.code(409).send({ error: "Wait for the current turn." });
     const state: State = session.state;
-    const port =
-      process.env.VERCEL === "1" ? undefined : req.raw.socket?.localPort;
+    const port = hosted ? undefined : req.raw.socket?.localPort;
     const internal = !port;
     const client = new Client({ name: "genie", version: "1.0.0" });
     res.hijack();

@@ -3,7 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 import Fastify from "fastify";
 import { Pool } from "pg";
-import { build } from "../src/app.ts";
+import { build } from "../src/factory.ts";
 import { seed } from "../src/seed.ts";
 import { cases, source } from "./scenarios.mjs";
 import { grade, report } from "./grade.mjs";

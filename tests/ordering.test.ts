@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { test, expect } from "vitest";
 import type { Pool } from "pg";
-import { build } from "../src/app.ts";
+import { build } from "../src/factory.ts";
 
 test("MCP ordering requires independent, owner-bound approval and revalidation", async () => {
   const db = new PGlite();

@@ -3,7 +3,7 @@ import { PGlite } from "@electric-sql/pglite";
 import type { Pool } from "pg";
 import { readFile } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
-import { build } from "../src/app.ts";
+import { build } from "../src/factory.ts";
 import { issue } from "../src/domain.ts";
 import { turn } from "../src/genie.ts";
 

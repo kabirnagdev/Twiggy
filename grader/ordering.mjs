@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { randomBytes, randomUUID } from "node:crypto";
 import { Pool } from "pg";
-import { build } from "../src/app.ts";
+import { build } from "../src/factory.ts";
 
 // No production URL or credentials. This suite runs inside compose.grader.yaml.
 const origin = "http://127.0.0.1:3789";
