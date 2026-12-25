@@ -1,0 +1,87 @@
+# Twiggy Genie architecture
+
+## Runtime
+
+```mermaid
+flowchart LR
+  UI[Browser chat] -->|POST /api/chat| Agent[Genie controller]
+  Agent -->|SDK over loopback HTTP| MCP[POST /mcp]
+  Client[External MCP client] -->|Bearer token| MCP
+  Web[HTTP client] --> API[Cart, orders and tokens]
+  Human[Account holder] --> Review[Browser review form]
+  Review --> Auth[Better Auth]
+  Login[Register and login] --> Auth
+  MCP --> Domain[User-scoped services]
+  API --> Domain
+  Review --> Domain
+  Domain --> DB[(PostgreSQL 17)]
+  Auth --> DB
+  Agent -. optional interpretation .-> LLM[Configured model endpoint]
+```
+
+One Fastify process hosts the routes, UI and agent. [app.ts](src/app.ts) wires authentication and routes. [ordering.ts](src/ordering.ts) adapts the official MCP SDK to POST requests. [genie.ts](src/genie.ts) translates messages to tool calls and streams newline-delimited JSON events. The agent passes the incoming authorization header to its loopback client. It has no direct database access.
+
+**Shared rule ownership.** Both HTTP and MCP adapters call [services](src/domain.ts) bound to the authenticated owner and clock. [catalog.ts](src/catalog.ts) handles eligibility searches, time zones and ETA. [guardrails.ts](src/guardrails.ts) provides food, quantity, opening and money checks. [checkout.ts](src/checkout.ts) handles transactional cart changes, validation, quotes, approval and placement. Zod checks input shapes. PostgreSQL adds independent integrity checks. Some transport validation happens before a service can return its structured refusal.
+
+## Data model
+
+The [schema](schema.sql) is authoritative. Prices, fees and budgets are integer INR paise. ₹400 is 40,000 paise.
+
+| Records | Relationships and meaning |
+|---|---|
+| `user`, `account`, `session`, `verification` | Better Auth identity and credential records. Login exchanges a successful sign-in for an application bearer token. |
+| `api_tokens` | Many per user. Random 32-byte secrets have a `tg_` prefix. PostgreSQL stores SHA-256 digests, expiry and revocation timestamps. |
+| `profiles`, `addresses` | One profile per user with city, diet, exclusions and optional budget. Addresses are user-scoped UUIDs with coordinates. |
+| `restaurants`, `opening_hours` | Location, cuisine, time zone, delivery fee, availability flag and weekday intervals. The seed splits overnight hours. Opening is inclusive and closing exclusive in local time. |
+| `dishes`, `modifiers` | Dish price, prep time, availability, diet and Jain suitability. Known allergens, possible traces and modifier additions are structured. Unknown knowledge is explicit. |
+| `carts`, `cart_items`, `cart_modifiers` | At most one active cart per user, bound to one restaurant. Lines have positive quantities and selected extras. The cart has its own UUID and version. |
+| `checkout_quotes` | User, cart identity and version, restaurant, address, snapshots, digest, total, expiry and two approval timestamps. |
+| `orders`, `order_items`, `order_history` | One order per user and quote. Lines preserve unit prices and modifier snapshots. History records status, sequence and time. Order reads join the quote for total and address. |
+
+The cart and profile persist across logins. The controller stores pending quotes, option lists and address selection in process memory keyed by a token digest. Inactive entries are cleaned up on chat requests after 30 minutes. Restarting or changing tokens can require a new preview. A process-local active flag serializes turns per token.
+
+## Order state machine
+
+```mermaid
+stateDiagram-v2
+    [*] --> placed
+    placed --> accepted
+    placed --> cancelled
+    accepted --> preparing
+    preparing --> dispatched
+    dispatched --> delivered
+    delivered --> [*]
+    cancelled --> [*]
+```
+
+The database trigger `enforce_transition` checks history inserts. Only `placed` can be cancelled. Both final states have no outgoing transition. Placement writes the order, items and first history entry and clears the cart in one transaction. Read history with `GET /api/orders/:id` and request cancellation with `POST /api/orders/:id/cancel`. The service has a transition method. There is no background dispatch worker or public route to advance fulfillment automatically.
+
+## Confirmation flow
+
+1. `view_cart` provides addresses, saved constraints, current lines and issues. `set_constraints` can tighten limits. Conflicting existing lines can remain visible while checkout is blocked. Additions and edits validate the resulting cart. A cart can contain at most 100 portions across lines. The total includes extras multiplied by quantity and the restaurant delivery fee.
+2. `preview_order` and `prepare_order` share a handler. The server validates the cart and address and persists a quote for ten minutes. SHA-256 covers the user, address, cart and restaurant data, lines, hours, profile, amount and ETA, including selected row revisions. ETA uses the longest dish prep time plus straight-line travel at 20 km/h rounded up to whole minutes.
+3. The chat displays the quote and review link. A browser opens `/approve/:id`. The account holder submits credentials to view their order. The form carries an HMAC-SHA256 signed payload binding user, quote ID, snapshot hash, stage and expiry. The server checks the form origin, signature and current state. A total strictly above ₹2,000 requires two approval submissions. The bearer token alone cannot approve.
+4. A recognized affirmative reply with a pending quote requests `place_order`. An edit such as “yes but make it two” goes through cart handling. An external client can call placement directly after browser approval. The domain cannot observe whether that client obtained a separate conversational yes.
+5. Placement locks the owner-scoped quote, checks approval, expiry and the recomputed snapshot, then commits atomically. The MCP adapter requests replay rejection. Reusing a consumed ID returns `ALREADY_PLACED`. The database also enforces uniqueness and checks confirmation on insertion. A changed or expired quote requires a fresh preview and approval.
+
+## Threat model
+
+| Threat | Control and residual risk |
+|---|---|
+| Cross-user IDs and stolen tokens | Identify the bearer by digest, expiry and revocation before binding services. Owner-qualified SQL and composite foreign keys prevent accidental joins across owners. A stolen valid token still grants its owner's API privileges. |
+| Injected catalogue instructions | Names and descriptions are display data. Search can match text. Ordering uses IDs and structured attributes. The controller does not send catalogue results to the optional interpreter. External clients still must treat tool text as untrusted. |
+| Hidden ingredients or surprise charges | Check dishes and selected extras, possible traces, diet, opening and availability. Unknown allergen data blocks checkout. Sesame exclusions also require explicit verification. Compare the final fee-inclusive amount against the saved budget. These checks depend on catalogue accuracy. |
+| Forged approval, stale prices and duplicate submissions | Separate browser authentication, signed review stages, quote expiry, snapshot checks, transactional locks and unique order keys. Protect the application secret and the browser session. |
+| Untrusted network or provider | Compose publishes HTTP only on host loopback. PostgreSQL has no published host port. The optional interpreter receives user text and the system prompt. Do not enter credentials in chat. |
+
+## Trade-offs
+
+A single process and one database keep the demo small. Loopback MCP adds serialization overhead but exercises the external tool boundary. Database snapshots and row revisions can invalidate a quote after a harmless update. Process-local conversation state simplifies deployment but does not coordinate multiple replicas. The deterministic controller costs no model tokens and handles a limited vocabulary. Setting `GENIE_MODEL` and `GENIE_LLM_URL` enables optional function calling for some unrecognized requests. `GENIE_LLM_KEY` supplies a provider credential if needed. The [prompt](src/system.txt) is separate from the purchase controls.
+
+## Known limits
+
+- The [separate attack suite](grader/REPORT.md) found a delayed addition can target a replacement cart when versions coincide. Three malformed quantities are rejected by SDK validation without the expected structured recovery fields.
+- The demo helper provisions a profile and address through Docker. There is no general address management UI, OAuth provider, public HTTPS deployment, payment processor or courier integration here.
+- The standard seed lacks sesame certification. A saved sesame restriction can therefore block the entire catalogue. Chat cannot relax the profile.
+- The [evaluation](eval/COMPARISON.md) uses fixed clocks, scripted choices and the deterministic controller. Some recognition checks use text patterns. Recorded failures include missing local matches and fruit custard omitted from the dessert pattern. These scores do not establish safety for every client or menu.
+- [Bootstrap](src/bootstrap.ts) creates an absent schema, applies a few compatibility changes and seeds when both catalogue tables are empty. It is not a general migration system. Preserve the deployment secrets and database volume.

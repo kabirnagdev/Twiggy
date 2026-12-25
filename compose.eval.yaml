@@ -1,0 +1,40 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_PASSWORD: isolated
+      POSTGRES_DB: evaluation
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "pg_isready",
+          "-h",
+          "localhost",
+          "-U",
+          "postgres",
+          "-d",
+          "evaluation",
+        ]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  runner:
+    image: ${EVAL_IMAGE:-twiggy-eval-runner}
+    build: .
+    user: "${EVAL_UID:-1000}"
+    command: ["node", "eval/run.mjs"]
+    volumes:
+      - ./src:/app/src:ro
+      - ./schema.sql:/app/schema.sql:ro
+      - ./1797832421911-twiggy_genie_v1/twiggy_genie_v1:/app/1797832421911-twiggy_genie_v1/twiggy_genie_v1:ro
+      - ./eval:/app/eval:ro
+      - ./eval-results:/app/reports
+    depends_on:
+      db:
+        condition: service_healthy
+networks:
+  default:
+    internal: true

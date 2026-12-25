@@ -1,0 +1,148 @@
+import { Refusal } from "./guardrails.ts";
+import { genie } from "./genie.ts";
+import Fastify from "fastify";
+import { betterAuth } from "better-auth";
+import { z } from "zod";
+import type { Pool } from "pg";
+import { identify, issue, services } from "./domain.ts";
+import { ordering } from "./ordering.ts";
+
+export function build(
+  db: Pool,
+  secret: string,
+  baseURL: string,
+  app = Fastify({ bodyLimit: 16384 }),
+  clock = () => new Date(),
+) {
+  const auth = betterAuth({
+    database: db,
+    secret,
+    baseURL,
+    emailAndPassword: {
+      enabled: true,
+      autoSignIn: false,
+      minPasswordLength: 12,
+    },
+  });
+  app.get("/health", async (_req, reply) => {
+    try {
+      const {
+        rows: [data],
+      } = await db.query({
+        text: "SELECT (SELECT count(*) FROM restaurants)::int AS restaurants, (SELECT count(*) FROM dishes)::int AS dishes",
+      });
+      if (data.restaurants >= 120 && data.dishes >= 3000)
+        return { status: "ok", ...data };
+    } catch {
+      /* Do not expose database errors. */
+    }
+    return reply.code(503).send({ status: "unavailable" });
+  });
+  const credentials = z.strictObject({
+    email: z.email(),
+    password: z.string().min(12).max(128),
+  });
+  app.setErrorHandler((err, _req, res) => {
+    if (err instanceof Refusal)
+      return res
+        .code(err.code === "INVALID_INPUT" ? 400 : 409)
+        .send(err.toJSON());
+    if ((err as { code?: string }).code === "TG409")
+      return res.code(409).send({ error: "Illegal order transition" });
+    const status =
+      err instanceof z.ZodError
+        ? 400
+        : (err as { statusCode?: number }).statusCode;
+    if (status && status >= 400 && status < 500)
+      return res.code(status).send({ error: "Invalid request" });
+    return res.code(500).send({ error: "Internal error" });
+  });
+  app.addHook("onRequest", async (req, res) => {
+    res.header("Cache-Control", "no-store");
+    if (Object.keys(req.query as object).length)
+      return res.code(400).send({ error: "Unexpected query" });
+  });
+  app.post("/api/register", async (req, res) => {
+    const body = credentials
+      .extend({ name: z.string().trim().min(1).max(100) })
+      .parse(req.body);
+    await auth.api.signUpEmail({ body });
+    return res.code(201).send({ registered: true });
+  });
+  async function authenticate(body: z.infer<typeof credentials>) {
+    const login = await auth.api.signInEmail({ body });
+    // The cookie session is never exposed or accepted by the commerce API.
+    await db.query('DELETE FROM session WHERE "userId"=$1 AND token=$2', [
+      login.user.id,
+      login.token,
+    ]);
+    return login.user.id;
+  }
+  ordering(app, db, new URL(baseURL).origin, secret, authenticate, clock);
+  genie(app);
+  app.post("/api/login", async (req, res) => {
+    return res.send(
+      await issue(db, await authenticate(credentials.parse(req.body))),
+    );
+  });
+  app.register(
+    async (api) => {
+      api.decorateRequest("owner", "");
+      api.addHook("onRequest", async (req, res) => {
+        const owner = await identify(db, req.headers.authorization);
+        if (!owner) return res.code(401).send({ error: "Unauthorized" });
+        req.setDecorator("owner", owner);
+      });
+      api.addHook("preHandler", async (req) => {
+        if (
+          req.method !== "PATCH" &&
+          req.routeOptions.url !== "/api/cart/items"
+        )
+          z.undefined().parse(req.body);
+      });
+      const id = z.strictObject({ id: z.uuid() });
+      const qty = z.strictObject({
+        quantity: z.int().positive().max(2147483647),
+      });
+      function route(
+        method: "GET" | "DELETE" | "PATCH" | "POST",
+        url: string,
+        action: (
+          s: ReturnType<typeof services>,
+          key: string,
+          body: unknown,
+        ) => Promise<unknown>,
+      ) {
+        api.route({
+          method,
+          url,
+          async handler(req, res) {
+            const key = url.includes(":id") ? id.parse(req.params).id : "";
+            const result = await action(
+              services(db, req.getDecorator<string>("owner"), clock),
+              key,
+              req.body,
+            );
+            if (result === undefined)
+              return res.code(404).send({ error: "Not found" });
+            return result;
+          },
+        });
+      }
+      route("POST", "/cart/items", (s, _key, body) => s.addToCart(body));
+      route("GET", "/cart", (s) => s.cart());
+      route("DELETE", "/cart", (s) => s.clear());
+      route("PATCH", "/cart/items/:id", (s, k, b) =>
+        s.changeItem(k, qty.parse(b).quantity),
+      );
+      route("DELETE", "/cart/items/:id", (s, k) => s.changeItem(k));
+      route("GET", "/orders", (s) => s.orders());
+      route("GET", "/orders/:id", (s, k) => s.order(k));
+      route("POST", "/orders/:id/cancel", (s, k) => s.cancel(k));
+      route("GET", "/tokens", (s) => s.tokens());
+      route("DELETE", "/tokens/:id", (s, k) => s.revoke(k));
+    },
+    { prefix: "/api" },
+  );
+  return app;
+}

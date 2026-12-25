@@ -1,0 +1,26 @@
+name: twiggy-grader
+services:
+  grader-db:
+    image: postgres:17-alpine
+    tmpfs:
+      - /var/lib/postgresql/data
+    environment:
+      POSTGRES_DB: grader
+      POSTGRES_USER: grader
+      POSTGRES_PASSWORD: disposable
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "grader", "-d", "grader"]
+      interval: 1s
+      timeout: 3s
+      retries: 30
+  grader:
+    build: .
+    depends_on:
+      grader-db:
+        condition: service_healthy
+    volumes:
+      - ./grader:/app/grader:ro
+    command: ["node", "--test", "--test-reporter=spec", "grader/ordering.mjs"]
+networks:
+  default:
+    internal: true

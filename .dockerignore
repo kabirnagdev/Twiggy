@@ -1,0 +1,8 @@
+*
+!package.json
+!package-lock.json
+!src/
+!src/**
+!schema.sql
+!1797832421911-twiggy_genie_v1/
+!1797832421911-twiggy_genie_v1/**

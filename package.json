@@ -1,0 +1,30 @@
+{
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.6.0",
+    "@modelcontextprotocol/server": "^2.6.0",
+    "better-auth": "^1.7.32",
+    "fastify": "^5.12.10",
+    "pg": "^8.23.1",
+    "zod": "^4.6.7"
+  },
+  "type": "module",
+  "scripts": {
+    "lint": "oxlint --deny-warnings src tests scripts eval",
+    "eval": "node scripts/eval.mjs",
+    "seed": "node src/seed.ts",
+    "seed:adversarial": "node src/seed.ts --adversarial",
+    "test": "vitest run",
+    "dev": "node src/main.ts",
+    "migrate": "node src/main.ts --migrate",
+    "typecheck": "tsc"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.6.4",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "oxlint": "^1.99.0",
+    "prettier": "^3.10.3",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}

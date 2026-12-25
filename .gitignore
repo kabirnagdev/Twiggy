@@ -1,3 +1,11 @@
+node_modules/
+.env
+coverage/
+eval-results/
+
+grader/run.log
+
+# Existing repository exclusions
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

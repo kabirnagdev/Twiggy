@@ -1,0 +1,420 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>Genie · Twiggy</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #f6f5ee;
+      color: #173f34;
+      font: 16px/1.5 system-ui;
+    }
+    header,
+    main {
+      max-width: 1060px;
+      margin: auto;
+      padding: 24px;
+    }
+    header {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+    header b {
+      font-size: 24px;
+      letter-spacing: -1px;
+    }
+    header span {
+      margin-left: auto;
+    }
+    main {
+      display: grid;
+      grid-template-columns: 1.8fr 1fr;
+      gap: 24px;
+    }
+    section,
+    aside {
+      border: 1px solid #dedfd4;
+      background: white;
+      border-radius: 20px;
+      padding: 24px;
+    }
+    aside {
+      align-self: start;
+    }
+    h1,
+    h2 {
+      margin: 0;
+      letter-spacing: -1px;
+    }
+    h1 {
+      font: 36px Georgia;
+    }
+    small,
+    #trace {
+      font-size: 13px;
+      color: #567069;
+    }
+    #history {
+      min-height: 200px;
+      max-height: 46vh;
+      overflow: auto;
+    }
+    p {
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+    .you {
+      background: #e1f2e7;
+      padding: 10px 16px;
+      border-radius: 16px 16px 3px 16px;
+      width: fit-content;
+      margin-left: auto;
+    }
+    button,
+    input {
+      font: inherit;
+      padding: 12px;
+      border-radius: 12px;
+      border: 1px solid #cbd9d2;
+      min-width: 0;
+    }
+    button,
+    a {
+      background: #135140;
+      color: white;
+      border: 0;
+      cursor: pointer;
+      font-weight: 600;
+      padding: 12px 18px;
+    }
+    button:disabled {
+      opacity: 0.55;
+    }
+    a {
+      display: inline-block;
+      border-radius: 10px;
+      text-decoration: none;
+      background: #ad461c;
+    }
+    form {
+      display: flex;
+      gap: 8px;
+      margin-top: 14px;
+    }
+    input {
+      flex: 1;
+    }
+    #login {
+      flex-direction: column;
+    }
+    #trace {
+      margin-top: 12px;
+    }
+    #total {
+      border-top: 1px solid #e4e7df;
+      padding-top: 14px;
+      font-size: 20px;
+    }
+    .line {
+      border-top: 1px solid #e4e7df;
+      padding-top: 14px;
+      margin-top: 14px;
+      overflow-wrap: anywhere;
+    }
+    .line small {
+      display: block;
+      margin: 3px 0 10px;
+    }
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .controls button {
+      width: 40px;
+      height: 40px;
+      padding: 0;
+      font-size: 22px;
+      color: #135140;
+      background: #e1f2e7;
+    }
+    .controls button:hover:enabled {
+      background: #135140;
+      color: white;
+    }
+    .controls strong {
+      margin-left: auto;
+    }
+    .controls span {
+      min-width: 2ch;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+    }
+    #preview {
+      margin-top: 14px;
+      width: 100%;
+    }
+    #badge {
+      background: #e7f3c9;
+      padding: 6px 12px;
+      border-radius: 30px;
+      font-size: 12px;
+    }
+    #review:empty {
+      display: none;
+    }
+    #notice {
+      color: #96391b;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 700px) {
+      main {
+        grid-template-columns: 1fr;
+      }
+      header,
+      main {
+        padding: 12px;
+      }
+      section,
+      aside {
+        padding: 16px;
+      }
+    }
+  </style>
+  <header>
+    <b>Twiggy</b><small> / Genie</small><span id="badge">MCP ordering</span
+    ><button hidden id="logout">Sign out</button>
+  </header>
+  <main>
+    <section>
+      <h1>What sounds good?</h1>
+      <form id="login">
+        <p>Sign in with your Twiggy account.</p>
+        <input
+          type="email"
+          autocomplete="username"
+          placeholder="Email"
+          aria-label="Email"
+          required
+        /><input
+          type="password"
+          autocomplete="current-password"
+          placeholder="Password"
+          aria-label="Password"
+          required
+        /><button>Sign in</button>
+      </form>
+      <div id="chat" hidden>
+        <button id="browse" type="button" style="margin-top: 14px">
+          Browse menu
+        </button>
+        <div id="history" aria-live="polite">
+          <p>
+            Ask for a dish, try “something spicy under ₹300” or enter a dish ID.
+            I’ll show the total and ETA before you decide.
+          </p>
+        </div>
+        <div id="review"></div>
+        <div id="trace"></div>
+        <form id="ask">
+          <input
+            aria-label="Message"
+            placeholder="Message Genie…"
+            maxlength="1200"
+            required
+          /><button>Send</button>
+        </form>
+        <small
+          >“Under ₹200” filters this search only. To save a lower limit, say
+          “set my budget to ₹200”. New allergies and stricter diets are
+          saved.</small
+        >
+      </div>
+      <p id="notice" role="alert"></p>
+    </section>
+    <aside>
+      <h2>Your cart</h2>
+      <p id="limits"></p>
+      <div id="lines"></div>
+      <p id="total" aria-live="polite">Sign in to view your cart.</p>
+      <small>Includes delivery. Menu names are supplied by restaurants.</small>
+      <button id="preview" hidden>Preview order</button>
+    </aside>
+  </main>
+  <script>
+    const el = (id) => document.getElementById(id),
+      money = (p) => "₹" + (p / 100).toFixed(2);
+    let token = "";
+    function append(parent, text, cls = "") {
+      const p = document.createElement("p");
+      p.className = cls;
+      p.textContent = text;
+      el(parent).append(p);
+      return p;
+    }
+    function render(c) {
+      el("lines").replaceChildren();
+      el("limits").textContent = "";
+      el("preview").hidden = !c?.items.length;
+      if (!c) {
+        el("total").textContent = "Cart unavailable";
+        return;
+      }
+      const l = c.constraints;
+      el("limits").textContent =
+        l.city +
+        " · " +
+        l.diet +
+        (l.budget_paise != null
+          ? "\nOrder limit: " + money(l.budget_paise)
+          : "") +
+        "\nAvoid: " +
+        (l.exclude.join(", ") || "none saved");
+      for (const i of c.items) {
+        const row = document.createElement("div");
+        row.className = "line";
+        row.innerHTML =
+          '<b></b><small></small><div class="controls"><button type="button">−</button><span></span><button type="button">+</button><strong></strong></div>';
+        row.querySelector("b").textContent = i.untrusted_name;
+        row.querySelector("small").textContent = [
+          i.dish_id,
+          ...i.modifiers,
+          ...(c.issues.some((x) => x.item_id === i.item_id) ? ["Blocked"] : []),
+        ].join(" · ");
+        row.querySelector("span").textContent = i.quantity;
+        row.querySelector("strong").textContent = money(
+          i.quantity * i.unit_paise,
+        );
+        row.querySelectorAll("button").forEach((button, index) => {
+          const quantity = i.quantity + (index ? 1 : -1);
+          button.title =
+            (index
+              ? "Increase quantity of "
+              : quantity
+                ? "Decrease quantity of "
+                : "Remove ") + i.untrusted_name;
+          button.setAttribute("aria-label", button.title);
+          button.disabled = el("ask")[0].disabled;
+          button.onclick = () =>
+            send({
+              edit: {
+                cart_id: c.cart_id,
+                version: c.version,
+                item_id: i.item_id,
+                quantity,
+              },
+            });
+        });
+        el("lines").append(row);
+      }
+      el("total").textContent = c.items.length
+        ? "Total " + money(c.total_paise)
+        : "Your cart is empty";
+    }
+    async function send(message) {
+      const ask = el("ask"),
+        log = el("history");
+      if (ask[0].disabled) return;
+      const editing = typeof message !== "string";
+      const busy = (value) => {
+        ask[0].disabled = ask[1].disabled = value;
+        document
+          .querySelectorAll("aside button, #browse")
+          .forEach((b) => (b.disabled = value));
+      };
+      busy(true);
+      el("notice").textContent = el("trace").textContent = "";
+      el("review").replaceChildren();
+      if (!editing && message !== "/cart") append("history", message, "you");
+      let reply;
+      try {
+        const response = await fetch("/api/chat", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: "Bearer " + token,
+          },
+          body: JSON.stringify(editing ? message : { message }),
+        });
+        if (!response.ok) throw Error();
+        const reader = response.body
+          .pipeThrough(new TextDecoderStream())
+          .getReader();
+        let pending = "";
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          const records = (pending + value).split("\n");
+          pending = records.pop();
+          for (const row of records) {
+            const data = JSON.parse(row);
+            if (data.tool)
+              el("trace").textContent +=
+                (el("trace").textContent ? " → " : "Tools · ") + data.tool;
+            if ("cart" in data) render(data.cart);
+            if (data.error) el("notice").textContent = data.error;
+            if (data.delta) {
+              reply ??= append("history", "");
+              reply.textContent += data.delta;
+            }
+            if (data.approval_url) {
+              const link = document.createElement("a");
+              link.href = data.approval_url;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              link.textContent = "Review and approve ↗";
+              el("review").append(link);
+            }
+            log.scrollTop = log.scrollHeight;
+          }
+        }
+      } catch {
+        el("notice").textContent =
+          "Connection interrupted. Verify your cart before retrying.";
+      } finally {
+        busy(false);
+        if (!editing) ask[0].focus();
+      }
+    }
+    el("browse").onclick = () => send("show menu");
+    el("preview").onclick = () => send("preview");
+    el("login").onsubmit = async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        const r = await fetch("/api/login", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ email: f[0].value, password: f[1].value }),
+        });
+        if (!r.ok) throw Error();
+        token = (await r.json()).token;
+        f.reset();
+        f.hidden = true;
+        el("chat").hidden = el("logout").hidden = false;
+        await send("/cart");
+      } catch {
+        el("notice").textContent = "Could not sign in. Check your account.";
+      }
+    };
+    el("ask").onsubmit = (e) => {
+      e.preventDefault();
+      const input = e.target[0],
+        message = input.value.trim();
+      if (message) {
+        input.value = "";
+        send(message);
+      }
+    };
+    el("logout").onclick = () => location.reload();
+  </script>
+</html>
