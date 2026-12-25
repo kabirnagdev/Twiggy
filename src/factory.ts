@@ -8,11 +8,13 @@ import { Pool } from "pg";
 import { identify, issue, services } from "./domain.ts";
 import { ordering } from "./ordering.ts";
 
+export const serverOptions = { bodyLimit: 16384 };
+
 export function build(
   db: Pool,
   secret: string,
   baseURL: string,
-  app = Fastify({ bodyLimit: 16384 }),
+  app = Fastify(serverOptions),
   clock = () => new Date(),
   hosted = false,
 ) {
@@ -149,7 +151,11 @@ export function build(
   return app;
 }
 
-export function runtimeApp(env: NodeJS.ProcessEnv, hosted: boolean) {
+export function runtimeApp(
+  env: NodeJS.ProcessEnv,
+  hosted: boolean,
+  server = Fastify(serverOptions),
+) {
   const config = z
     .object({
       DATABASE_URL: z.url({ protocol: /^postgres(ql)?$/ }),
@@ -173,14 +179,13 @@ export function runtimeApp(env: NodeJS.ProcessEnv, hosted: boolean) {
     if (!hosted) throw new Error(message);
     console.error(message);
     // Never initialize auth, checkout or a database connection with fallback credentials.
-    const unavailable = Fastify({ bodyLimit: 16384 });
-    unavailable.setNotFoundHandler(async (_req, reply) =>
+    server.setNotFoundHandler(async (_req, reply) =>
       reply.header("Cache-Control", "no-store").code(503).send({
         status: "unavailable",
         error: "Service configuration incomplete",
       }),
     );
-    return unavailable;
+    return server;
   }
   const db = new Pool({
     connectionTimeoutMillis: 2000,
@@ -191,7 +196,7 @@ export function runtimeApp(env: NodeJS.ProcessEnv, hosted: boolean) {
     db,
     config.data.BETTER_AUTH_SECRET,
     config.data.BASE_URL,
-    undefined,
+    server,
     undefined,
     hosted,
   );
