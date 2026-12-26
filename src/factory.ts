@@ -5,7 +5,7 @@ import Fastify from "fastify";
 import { betterAuth } from "better-auth";
 import { z } from "zod";
 import { Pool } from "pg";
-import { identify, issue, services } from "./domain.ts";
+import { identify, issue, services, createEvaluation } from "./domain.ts";
 import { ordering } from "./ordering.ts";
 
 export const serverOptions = { bodyLimit: 16384 };
@@ -57,6 +57,8 @@ export function build(
       err instanceof z.ZodError
         ? 400
         : (err as { statusCode?: number }).statusCode;
+    if (status === 401)
+      return res.code(401).send({ error: "Check your email and password." });
     if (status && status >= 400 && status < 500)
       return res.code(status).send({ error: "Invalid request" });
     return res.code(500).send({ error: "Internal error" });
@@ -65,6 +67,18 @@ export function build(
     res.header("Cache-Control", "no-store");
     if (Object.keys(req.query as object).length)
       return res.code(400).send({ error: "Unexpected query" });
+  });
+  // Passwordless evaluation users cannot authenticate on the approval page.
+  let resetAt = 0,
+    issued = 0;
+  app.post("/api/eval/token", async (req, res) => {
+    if (Date.now() >= resetAt) {
+      resetAt = Date.now() + 60000;
+      issued = 0;
+    }
+    if (++issued > 60)
+      return res.code(429).send({ error: "Try again in one minute." });
+    return createEvaluation(db, req.body);
   });
   app.post("/api/register", async (req, res) => {
     const body = credentials
@@ -99,8 +113,17 @@ export function build(
       });
       api.addHook("preHandler", async (req) => {
         if (
-          req.method !== "PATCH" &&
-          req.routeOptions.url !== "/api/cart/items"
+          (req.method !== "PATCH" &&
+            ![
+              "/api/cart/items",
+              "/api/search",
+              "/api/menu",
+              "/api/profile",
+              "/api/tokens",
+            ].includes(req.routeOptions.url ?? "")) ||
+          req.method === "DELETE" ||
+          req.method === "GET" ||
+          req.method === "HEAD"
         )
           z.undefined().parse(req.body);
       });
@@ -133,6 +156,44 @@ export function build(
           },
         });
       }
+      route("GET", "/account", (s) => s.settings());
+      route("GET", "/basket", (s) => s.viewCart());
+      route("POST", "/search", async (s, _, body) => {
+        const { address_id, ...filters } = z
+          .object({ address_id: z.uuid() })
+          .catchall(z.unknown())
+          .parse(body);
+        return s.search(address_id, filters);
+      });
+      route("POST", "/menu", (s, _, body) =>
+        s.menu(
+          z
+            .strictObject({ restaurant_id: z.string().min(1).max(100) })
+            .parse(body).restaurant_id,
+        ),
+      );
+      route("POST", "/orders/sync", (s) => s.syncOrders());
+      for (const path of ["/profile", "/tokens"]) {
+        api.post(path, async (req, res) => {
+          const owner = req.getDecorator<string>("owner");
+          const body = (
+            path === "/profile"
+              ? credentials.extend({ profile: z.unknown() })
+              : credentials
+          ).parse(req.body);
+          const verified = await authenticate({
+            email: body.email,
+            password: body.password,
+          });
+          if (verified !== owner)
+            return res.code(403).send({ error: "Use your current account." });
+          return path === "/tokens"
+            ? issue(db, owner)
+            : services(db, owner, clock).save(
+                "profile" in body ? body.profile : null,
+              );
+        });
+      }
       route("POST", "/cart/items", (s, _key, body) => s.addToCart(body));
       route("GET", "/cart", (s) => s.cart());
       route("DELETE", "/cart", (s) => s.clear());
@@ -142,7 +203,7 @@ export function build(
       route("DELETE", "/cart/items/:id", (s, k) => s.changeItem(k));
       route("GET", "/orders", (s) => s.orders());
       route("GET", "/orders/:id", (s, k) => s.order(k));
-      route("POST", "/orders/:id/cancel", (s, k) => s.cancel(k));
+      route("POST", "/orders/:id/cancel", (s, k) => s.orderProgress(k, true));
       route("GET", "/tokens", (s) => s.tokens());
       route("DELETE", "/tokens/:id", (s, k) => s.revoke(k));
     },

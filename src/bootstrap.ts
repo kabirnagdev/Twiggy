@@ -26,6 +26,12 @@ try {
     );
   }
   await client.query(
+    await readFile(
+      new URL("../migrations/002-vegan.sql", import.meta.url),
+      "utf8",
+    ),
+  );
+  await client.query(
     "ALTER TABLE checkout_quotes ADD COLUMN IF NOT EXISTS snapshot_hash text CHECK(snapshot_hash ~ '^[0-9a-f]{64}$')",
   );
   await client.query(

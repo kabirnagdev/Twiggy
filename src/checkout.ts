@@ -12,7 +12,7 @@ import {
   requireProfile,
   untrusted,
 } from "./guardrails.ts";
-async function atomic<T>(db: Pool, fn: (tx: PoolClient) => Promise<T>) {
+export async function atomic<T>(db: Pool, fn: (tx: PoolClient) => Promise<T>) {
   const tx = await db.connect();
   try {
     await tx.query("BEGIN");
@@ -241,6 +241,10 @@ async function view(tx: PoolClient, user: string, clock: () => Date) {
         modifiers: l.modifiers.map((m) => m.untrusted_name),
       })) ?? [],
     issues,
+    subtotal_paise: validated
+      ? validated.amount - Number(validated.head.delivery_fee)
+      : 0,
+    delivery_fee_paise: Number(validated?.head.delivery_fee ?? 0),
     total_paise: validated?.amount ?? 0,
   };
 }
@@ -272,7 +276,7 @@ export function checkout(db: Pool, user: string, clock: () => Date) {
           )
         ).rows[0];
         requireProfile(p);
-        const rank = ["jain", "veg", "egg", "nonveg"];
+        const rank = ["vegan", "jain", "veg", "egg", "nonveg"];
         const diet = args.diet ?? p.diet_tag;
         if (
           !rank.includes(diet) ||
@@ -361,6 +365,11 @@ export function checkout(db: Pool, user: string, clock: () => Date) {
             "Specify the item and change.",
           );
         if (args.action !== "remove") await validateCart(tx, user, clock);
+        else
+          await tx.query(
+            "DELETE FROM carts WHERE user_id=$1 AND NOT EXISTS (SELECT FROM cart_items WHERE user_id=$1)",
+            [user],
+          );
         return view(tx, user, clock);
       }),
     addToCart: async (input: unknown) => {

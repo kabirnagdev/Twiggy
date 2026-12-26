@@ -7,7 +7,8 @@ flowchart LR
   UI[Browser chat] -->|POST /api/chat| Agent[Genie controller]
   Agent -->|Streamable HTTP SDK| MCP[POST /mcp]
   Client[External MCP client] -->|Bearer token| MCP
-  Web[HTTP client] --> API[Cart, orders and tokens]
+  Web[HTTP client] --> API[Profile, catalog, cart, orders and tokens]
+  UI --> API
   Human[Account holder] --> Review[Browser review form]
   Review --> Auth[Better Auth]
   Login[Register and login] --> Auth
@@ -54,7 +55,7 @@ stateDiagram-v2
     cancelled --> [*]
 ```
 
-The database trigger `enforce_transition` checks history inserts. Only `placed` can be cancelled. Both final states have no outgoing transition. Placement writes the order, items and first history entry and clears the cart in one transaction. Read history with `GET /api/orders/:id` and request cancellation with `POST /api/orders/:id/cancel`. The service has a transition method. There is no background dispatch worker or public route to advance fulfillment automatically.
+The database trigger `enforce_transition` checks history inserts. Only `placed` can be cancelled. Both final states have no outgoing transition. Placement writes the order, items and first history entry and clears the cart in one transaction. Read history with `GET /api/orders/:id` and request cancellation with `POST /api/orders/:id/cancel`. Opening or refreshing order history calls authenticated `POST /api/orders/sync`. The simulator catches up one stage per minute of elapsed server time for that user. There is no background dispatch worker.
 
 ## Confirmation flow
 
@@ -81,7 +82,15 @@ A single process and one database keep the demo small. Loopback MCP adds seriali
 ## Known limits
 
 - [Historical findings](grader/REPORT.md) 24–27 have local [mock regression coverage](tests/serverless.test.ts). Cart revisions now use a noncycling sequence, and out-of-range numeric additions reach domain validation. All 30 attack tests passed against isolated local PostgreSQL with simulated orders.
-- The demo helper provisions a profile and address through Docker. There is no general address management UI, OAuth provider, public HTTPS deployment, payment processor or courier integration here.
+- The browser edits one delivery address (the first by ID), using the mean restaurant location in the selected city for approximate ETAs on new or changed addresses. Unchanged addresses retain their saved coordinates. Profile saves and new MCP tokens require password verification matching the bearer owner. Profile saves check the previous revision. The demo helper remains Docker-specific. There is no OAuth provider, payment processor or courier integration.
 - The standard seed lacks sesame certification. A saved sesame restriction can therefore block the entire catalogue. Chat cannot relax the profile.
 - The [evaluation](eval/COMPARISON.md) uses fixed clocks, scripted choices and the deterministic controller. Some recognition checks use text patterns. Recorded failures include missing local matches and fruit custard omitted from the dessert pattern. These scores do not establish safety for every client or menu.
 - [Bootstrap](src/bootstrap.ts) creates an absent schema, applies a few compatibility changes and seeds when both catalogue tables are empty. It is not a general migration system. Preserve the deployment secrets and database volume.
+
+## Access and catalog limits
+
+The MCP tools `track_order` and `cancel_order` use the authenticated owner's order service. Checking an order advances its simulated status according to elapsed time. Cancellation checks the current state before applying the transition.
+
+`POST /api/eval/token` issues a one-hour bearer token for a fresh passwordless test user. The per-process rate limit resets on restart and does not coordinate across instances. Browser approval requires a registered account.
+
+Existing databases need [migration 002](migrations/002-vegan.sql) to save the vegan diet. The catalog lacks verified vegan ingredient data, so the server blocks ordering under that constraint.

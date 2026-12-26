@@ -66,7 +66,7 @@ export function requireProfile(row: unknown): asserts row is Profile {
   const p = row as Profile | undefined;
   if (
     !p ||
-    !["veg", "jain", "egg", "nonveg"].includes(p.diet_tag) ||
+    !["veg", "jain", "egg", "nonveg", "vegan"].includes(p.diet_tag) ||
     !Array.isArray(p.allergies)
   )
     throw new Refusal(
@@ -82,6 +82,8 @@ export function foodConflict(
   exclude: readonly string[],
 ) {
   if (!Array.isArray(item.allergens)) return "UNKNOWN_ALLERGENS";
+  // No vegan certification exists in the seed. Vegetarian and dairy-free are insufficient.
+  if (diet === "vegan") return "UNKNOWN_DIET";
   if (!["veg", "egg", "jain", "nonveg"].includes(item.diet))
     return "UNKNOWN_DIET";
   if (item.allergens.some((a) => exclude.includes(a))) return "ALLERGEN_RISK";

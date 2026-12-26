@@ -162,6 +162,13 @@ test("two independent logins and every commerce route", async () => {
     );
     await call("GET", "/tokens", "tg_" + "0".repeat(43), undefined, 401);
     const cases = [
+      ["GET", "/account"],
+      ["GET", "/basket"],
+      ["POST", "/search"],
+      ["POST", "/menu"],
+      ["POST", "/profile"],
+      ["POST", "/tokens"],
+      ["POST", "/orders/sync"],
       ["GET", "/cart"],
       ["POST", "/cart/items"],
       ["DELETE", "/cart"],
@@ -174,6 +181,14 @@ test("two independent logins and every commerce route", async () => {
       ["DELETE", "/tokens/:id", b.id],
     ] as const;
     const covered = new Set<string>();
+    await call("POST", "/tokens", a.token, b.credentials, 403);
+    await call(
+      "POST",
+      "/profile",
+      a.token,
+      { ...b.credentials, profile: {} },
+      403,
+    );
     for (const [method, url, key] of cases) {
       const path = url.replace(":id", key ?? "");
       const body = method === "PATCH" ? { quantity: 5 } : undefined;
@@ -190,12 +205,15 @@ test("two independent logins and every commerce route", async () => {
       new Set([
         ...covered,
         "POST /api/login",
+        "POST /api/eval/token",
         "POST /api/register",
         "GET /health",
         "HEAD /health",
         "POST /mcp",
         "GET /",
         "HEAD /",
+        "GET /cuisines.jpg",
+        "HEAD /cuisines.jpg",
         "POST /api/chat",
         "GET /approve/:id",
         "HEAD /approve/:id",

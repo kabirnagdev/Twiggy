@@ -8,6 +8,12 @@ import { identify, services } from "./domain.ts";
 import { addInput, Refusal } from "./guardrails.ts";
 function failure(e: unknown) {
   if (e instanceof Refusal) return e.toJSON();
+  if ((e as { code?: string })?.code === "TG409")
+    return {
+      code: "NOT_CANCELLABLE",
+      message: "Only newly placed orders can be cancelled.",
+      next: "Check track_order for the latest status.",
+    };
   return {
     code: "TEMPORARY_FAILURE",
     message: "Could not verify the outcome.",
@@ -92,6 +98,8 @@ export function serverFor(
     issues: z.array(
       z.object({ item_id: z.uuid().nullable(), code: z.string() }),
     ),
+    subtotal_paise: money,
+    delivery_fee_paise: money,
     total_paise: money,
   });
   const run = async (fn: () => Promise<Record<string, unknown>>) => {
@@ -150,7 +158,7 @@ export function serverFor(
               ]),
             )
             .optional(),
-          diet: z.enum(["veg", "egg", "jain", "nonveg"]).optional(),
+          diet: z.enum(["veg", "egg", "jain", "nonveg", "vegan"]).optional(),
           budget_paise: money.optional(),
         })
         .refine((x) => Object.keys(x).length > 0),
@@ -324,6 +332,44 @@ export function serverFor(
       }
     },
   );
+  for (const name of ["track_order", "cancel_order"] as const) {
+    server.registerTool(
+      name,
+      {
+        description:
+          name === "track_order"
+            ? "Check your simulated order using the order_id returned by place_order. Refreshes progress and returns status, history and total in paise."
+            : "Cancel your own simulated order by order_id only when requested. Only orders still in placed status can be cancelled.",
+        inputSchema: z.strictObject({ order_id: z.uuid() }),
+        outputSchema: z.object({
+          order_id: z.uuid(),
+          status: z.string(),
+          history: z.array(z.string()),
+          total_paise: money,
+        }),
+        annotations: { destructiveHint: name === "cancel_order" },
+      },
+      ({ order_id }) =>
+        run(async () => {
+          const order = await service.orderProgress(
+            order_id,
+            name === "cancel_order",
+          );
+          if (!order)
+            throw new Refusal(
+              "ORDER_NOT_FOUND",
+              "Order unavailable.",
+              "Check the order ID in your order history.",
+            );
+          return {
+            order_id,
+            status: order.history.at(-1),
+            history: order.history,
+            total_paise: Number(order.total),
+          };
+        }),
+    );
+  }
   return server;
 }
 const escape = (v: unknown) =>

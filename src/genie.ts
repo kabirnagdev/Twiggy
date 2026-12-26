@@ -17,6 +17,7 @@ type State = {
   swap?: string;
   quantity?: number;
   targetQuantity?: number;
+  veganPending?: boolean;
 };
 class ToolError extends Error {
   code: string;
@@ -110,6 +111,7 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
     .trim()
     .toLowerCase()
     .replace(/[.!?]+$/, "");
+  if (/^(?:make it twwo|isko do kar do)$/.test(t)) t = "make it two";
   const pending = state.pending;
   state.pending = undefined;
   let cart = await call("view_cart");
@@ -118,6 +120,16 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
     send({ cart });
   };
   update(cart);
+  if (/\bvegan\b/.test(t) || state.veganPending) {
+    state.options = state.swap = undefined;
+    state.veganPending = true;
+    if (cart.constraints.diet !== "vegan")
+      update(await call("set_constraints", { diet: "vegan" }));
+    state.veganPending = undefined;
+    return "I can't verify vegan ingredients in this menu. Ordering is blocked. You can review your diet in Preferences.";
+  }
+  if (cart.constraints?.diet === "vegan" && !/\b(remove|delete|drop)\b/.test(t))
+    return "No dishes have verified vegan ingredients. Ordering is blocked.";
   const address = cart.addresses.find(
     (a: Data) => t.includes(a.address_id) || t === a.label.toLowerCase(),
   );
@@ -616,6 +628,12 @@ export function genie(
   begin: ReturnType<typeof conversations>,
   hosted = false,
 ) {
+  app.get("/cuisines.jpg", async (_req, res) =>
+    res
+      .type("image/jpeg")
+      .header("Cache-Control", "public, max-age=86400")
+      .send(readFileSync(new URL("./cuisines.jpg", import.meta.url))),
+  );
   app.get("/", async (_req, res) =>
     res
       .type("text/html; charset=utf-8")

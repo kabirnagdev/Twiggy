@@ -32,7 +32,7 @@ CREATE TABLE api_tokens (
 CREATE INDEX token_owner ON api_tokens(user_id);
 CREATE TYPE allergen AS ENUM ('egg','dairy','gluten','soy','tree_nut','peanut','shellfish','sesame');
 CREATE DOMAIN allergy_list AS allergen[] CHECK (array_position(VALUE,NULL) IS NULL);
-CREATE TYPE diet AS ENUM ('unknown','veg','egg','nonveg','jain');
+CREATE TYPE diet AS ENUM ('unknown','veg','egg','nonveg','jain','vegan');
 CREATE TYPE knowledge AS ENUM ('unknown','known');
 CREATE TYPE suitability AS ENUM ('unknown','yes','no');
 CREATE DOMAIN paise AS bigint CHECK (VALUE>=0);

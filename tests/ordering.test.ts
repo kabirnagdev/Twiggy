@@ -282,6 +282,49 @@ test("MCP ordering requires independent, owner-bound approval and revalidation",
     const receipt = await chat("yes");
     expect(receipt.text).toContain("Order placed");
     expect((await query("SELECT * FROM orders")).rows).toHaveLength(3);
+    const order_id = (
+      await query("SELECT id FROM orders WHERE user_id=$1 AND quote_id=$2", [
+        a.user,
+        changed,
+      ])
+    ).rows[0].id;
+    for (const tool of ["track_order", "cancel_order"]) {
+      expect((await call(tool, { order_id }, b.token)).code).toBe(
+        "ORDER_NOT_FOUND",
+      );
+    }
+    expect((await call("track_order", { order_id })).status).toBe("placed");
+    expect((await call("cancel_order", { order_id })).status).toBe("cancelled");
+    expect((await call("cancel_order", { order_id })).code).toBe(
+      "NOT_CANCELLABLE",
+    );
+    const payload = {
+      city: "Pune",
+      diet: "eggetarian",
+      allergens: ["dairy"],
+      budget: 500,
+    };
+    const create = () =>
+      app.inject({ method: "POST", url: "/api/eval/token", payload });
+    const firstResponse = await create(),
+      second = await create();
+    expect(firstResponse.statusCode).toBe(200);
+    expect(firstResponse.json().token === second.json().token).toBe(false);
+    const fixture = await call("view_cart", {}, firstResponse.json().token);
+    expect(fixture.constraints).toEqual({
+      city: "Pune",
+      diet: "egg",
+      exclude: ["dairy"],
+      budget_paise: 50000,
+    });
+    expect(fixture.addresses).toHaveLength(1);
+    expect(
+      (await call("set_constraints", { diet: "vegan" }, a.token)).constraints
+        .diet,
+    ).toBe("vegan");
+    expect((await call("add_to_cart", { dish_id: "D" }, a.token)).code).toBe(
+      "UNKNOWN_DIET",
+    );
   } finally {
     await app.close();
     await db.close();
