@@ -392,17 +392,31 @@ export function ordering(
   clock = () => new Date(),
   allowEvaluation = false,
 ) {
+  const usage = new Map<string, number>();
+  let minute = -1;
   const dispatch = async (
     auth: string | undefined,
     headers: Headers,
     body: string,
   ) => {
-    const user = await identify(db, auth, allowEvaluation);
+    const user = await identify(db, auth, allowEvaluation, true);
     if (!user)
       return Response.json(
         { error: "Reconnect with a valid API token." },
         { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
       );
+    const window = Math.floor(Date.now() / 60000);
+    if (window !== minute) {
+      usage.clear();
+      minute = window;
+    }
+    const count = usage.get(user) ?? 0;
+    if (count >= 120)
+      return Response.json(
+        { error: "MCP request limit reached. Retry in one minute." },
+        { status: 429, headers: { "Retry-After": "60" } },
+      );
+    usage.set(user, count + 1);
     const handler = createMcpHandler(() => serverFor(db, user, origin, clock));
     return handler.fetch(
       new Request(origin + "/mcp", { method: "POST", headers, body }),

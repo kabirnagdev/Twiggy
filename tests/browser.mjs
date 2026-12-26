@@ -98,6 +98,16 @@ try {
       });
       console.log(name, width, layout);
       assert.equal(layout.overflow, 0);
+      assert.equal(await p.locator("header .github svg").isVisible(), true);
+      assert.equal(await p.locator("footer").isVisible(), true);
+      assert.match(
+        await p.locator("footer").innerText(),
+        /Built by Kabir Nagdev/,
+      );
+      assert.equal(
+        await p.locator("header a.github").getAttribute("href"),
+        "https://github.com/kabirnagdev/Twiggy",
+      );
       assert.ok(layout.top >= 0);
       assert.equal(layout.edge, 0);
       if (width > 740) {

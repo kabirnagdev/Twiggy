@@ -12,17 +12,21 @@ export async function identify(
   db: Pool,
   header?: string,
   allowEvaluation = false,
+  mcp = false,
 ) {
-  return (await authenticatedToken(db, header, allowEvaluation))?.user_id;
+  return (await authenticatedToken(db, header, allowEvaluation, mcp))?.user_id;
 }
 
 export async function authenticatedToken(
   db: Pool,
   header?: string,
   allowEvaluation = false,
+  mcp = false,
 ) {
-  const token = /^Bearer (tg_[A-Za-z0-9_-]{43})$/i.exec(header ?? "")?.[1];
-  if (!token) return;
+  const token = /^Bearer (t[wmg]_[A-Za-z0-9_-]{43})$/i.exec(header ?? "")?.[1];
+  // The prefix is covered by the digest. Legacy tokens lack a purpose, so
+  // only fresh web sessions can access account routes.
+  if (!token || (!mcp && !token.startsWith("tw_"))) return;
   const result = await db.query<{ id: string; user_id: string }>(
     `SELECT id,user_id FROM api_tokens WHERE digest=$1 AND revoked_at IS NULL AND expires_at>now() AND ($2::boolean OR NOT EXISTS (SELECT 1 FROM "user" u WHERE u.id=api_tokens.user_id AND u.email=api_tokens.user_id || '@eval.invalid'))`,
     [digest(token), allowEvaluation],
@@ -35,13 +39,38 @@ export async function issue(
   db: Pool | PoolClient,
   owner: string,
   evaluation = false,
+  personal = false,
 ) {
-  const token = "tg_" + randomBytes(32).toString("base64url");
+  const token =
+    (personal ? "tm_" : "tw_") + randomBytes(32).toString("base64url");
   const result = await db.query(
     "INSERT INTO api_tokens(user_id,digest,expires_at) VALUES($1,$2,now()+$3::interval) RETURNING id,expires_at",
-    [owner, digest(token), evaluation ? "1 hour" : "30 days"],
+    [
+      owner,
+      digest(token),
+      evaluation ? "1 hour" : personal ? "7 days" : "24 hours",
+    ],
   );
   return { ...result.rows[0], token };
+}
+
+// Serialize issuance across instances. Revocation cannot reset the hourly quota.
+export async function issueForAccount(
+  db: Pool,
+  owner: string,
+  personal = false,
+) {
+  return atomic(db, async (tx) => {
+    await tx.query('SELECT id FROM "user" WHERE id=$1 FOR UPDATE', [owner]);
+    const {
+      rows: [usage],
+    } = await tx.query(
+      "SELECT count(*)::int AS n FROM api_tokens WHERE user_id=$1 AND issued_at>now()-interval '1 hour'",
+      [owner],
+    );
+    if (usage.n >= 10) return null;
+    return issue(tx, owner, false, personal);
+  });
 }
 
 export async function createEvaluation(db: Pool, input: unknown) {

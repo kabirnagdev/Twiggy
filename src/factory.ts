@@ -5,7 +5,12 @@ import Fastify from "fastify";
 import { betterAuth } from "better-auth";
 import { z } from "zod";
 import { Pool } from "pg";
-import { identify, issue, services, createEvaluation } from "./domain.ts";
+import {
+  identify,
+  issueForAccount,
+  services,
+  createEvaluation,
+} from "./domain.ts";
 import { ordering } from "./ordering.ts";
 
 export const serverOptions = { bodyLimit: 16384 };
@@ -59,6 +64,10 @@ export function build(
       err instanceof z.ZodError
         ? 400
         : (err as { statusCode?: number }).statusCode;
+    if (status === 429)
+      return res
+        .code(429)
+        .send({ error: "Too many sessions or tokens. Try again in an hour." });
     if (status === 401)
       return res.code(401).send({ error: "Check your email and password." });
     if (status && status >= 400 && status < 500)
@@ -112,9 +121,15 @@ export function build(
     allowEvaluation,
   );
   genie(app, conversations(db, allowEvaluation), hosted, dispatch);
+  async function mint(owner: string, personal = false) {
+    const result = await issueForAccount(db, owner, personal);
+    if (!result)
+      throw Object.assign(new Error("Issuance limit"), { statusCode: 429 });
+    return result;
+  }
   app.post("/api/login", async (req, res) => {
     return res.send(
-      await issue(db, await authenticate(credentials.parse(req.body))),
+      await mint(await authenticate(credentials.parse(req.body))),
     );
   });
   app.register(
@@ -206,7 +221,7 @@ export function build(
           if (verified !== owner)
             return res.code(403).send({ error: "Use your current account." });
           return path === "/tokens"
-            ? issue(db, owner)
+            ? mint(owner, true)
             : services(db, owner, clock).save(
                 "profile" in body ? body.profile : null,
               );

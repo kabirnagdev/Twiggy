@@ -312,6 +312,58 @@ test("MCP ordering requires independent, owner-bound approval and revalidation",
       second = await create();
     expect(firstResponse.statusCode).toBe(200);
     expect(firstResponse.json().token === second.json().token).toBe(false);
+    const headers = { authorization: "Bearer " + a.token };
+    const createClient = () =>
+      app.inject({
+        method: "POST",
+        url: "/api/tokens",
+        headers,
+        payload: a.creds,
+      });
+    const client = (await createClient()).json();
+    expect((await call("view_cart", {}, client.token)).constraints.city).toBe(
+      "Pune",
+    );
+    const restricted = { authorization: "Bearer " + client.token };
+    for (const url of ["/api/tokens", "/api/orders", "/api/account"]) {
+      expect(
+        (await app.inject({ method: "GET", url, headers: restricted }))
+          .statusCode,
+      ).toBe(401);
+    }
+    expect(
+      (
+        await app.inject({
+          method: "DELETE",
+          url: "/api/tokens/" + client.id,
+          headers: restricted,
+        })
+      ).statusCode,
+    ).toBe(401);
+    expect(
+      (
+        await app.inject({
+          method: "DELETE",
+          url: "/api/tokens/" + client.id,
+          headers,
+        })
+      ).statusCode,
+    ).toBe(200);
+    expect(
+      (
+        await app.inject({
+          method: "POST",
+          url: "/mcp",
+          headers: restricted,
+          payload: {},
+        })
+      ).statusCode,
+    ).toBe(401);
+    await query(
+      "INSERT INTO api_tokens(user_id,digest) SELECT $1,decode(lpad(i::text,64,'0'),'hex') FROM generate_series(1,8) i",
+      [a.user],
+    );
+    expect((await createClient()).statusCode).toBe(429);
     const production = build(
       pool,
       randomBytes(32).toString("hex"),

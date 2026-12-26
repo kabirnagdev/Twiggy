@@ -39,6 +39,8 @@ On later runs use `.\scripts\Connect-Twiggy.ps1` without the registration flag. 
 
 ## Connect an MCP client
 
+Client tokens expire in seven days and work only on MCP. Sign in again for a fresh 24-hour web session after upgrading. Legacy tokens work only on MCP until expiry or revocation. Each account can start up to ten sessions and tokens combined per rolling hour. MCP permits 120 requests per account per minute per server instance, including Genie tool traffic. This limit resets on restart and is not a global spending cap.
+
 The endpoint is `POST /mcp` over Streamable HTTP. It accepts a per-user bearer token. For a hosted account use **Account → MCP tokens** to create or revoke one. Copy the new value privately when it appears. Never put it in chat or a tracked config file.
 
 With the local helper and Codex CLI installed, run

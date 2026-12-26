@@ -37,6 +37,32 @@
         margin: auto;
         padding: max(24px, env(safe-area-inset-top)) 32px 48px;
       }
+      footer {
+        text-align: center;
+        margin-top: 28px;
+        padding-top: 16px;
+        border-top: 1px solid var(--line);
+        color: var(--muted);
+        font-size: 14px;
+        font-weight: 400;
+      }
+      header .github {
+        display: grid;
+        place-items: center;
+        width: 44px;
+        height: 44px;
+        padding: 0;
+        border: 1px solid var(--line);
+        background: white;
+        color: var(--ink);
+        border-radius: 12px;
+      }
+      header .github:hover {
+        background: var(--mint);
+      }
+      header nav {
+        margin-left: auto;
+      }
       header,
       nav,
       .row,
@@ -453,6 +479,7 @@
         }
 
         nav {
+          order: 1;
           width: 100%;
           justify-content: space-between;
         }
@@ -623,6 +650,26 @@
             </div>
           </details>
         </nav>
+        <a
+          class="github"
+          title="View Twiggy on GitHub"
+          href="https://github.com/kabirnagdev/Twiggy"
+          target="_blank"
+          rel="noopener noreferrer"
+          aria-label="View Twiggy on GitHub (opens in a new tab)"
+        >
+          <svg
+            aria-hidden="true"
+            width="23"
+            height="23"
+            viewBox="0 0 24 24"
+            fill="currentColor"
+          >
+            <path
+              d="M12 .7a11.6 11.6 0 0 0-3.67 22.6c.58.11.79-.25.79-.56v-2.16c-3.23.7-3.91-1.37-3.91-1.37-.53-1.34-1.29-1.7-1.29-1.7-1.05-.72.08-.71.08-.71 1.17.08 1.78 1.2 1.78 1.2 1.04 1.78 2.72 1.27 3.38.97.11-.75.41-1.26.74-1.55-2.58-.29-5.29-1.29-5.29-5.73 0-1.27.45-2.3 1.2-3.12-.12-.29-.52-1.48.11-3.08 0 0 .98-.31 3.2 1.19a11.1 11.1 0 0 1 5.8 0c2.22-1.5 3.19-1.19 3.19-1.19.64 1.6.24 2.79.12 3.08.75.82 1.19 1.85 1.19 3.12 0 4.45-2.72 5.43-5.31 5.72.42.36.79 1.07.79 2.16v3.17c0 .31.21.68.8.56A11.6 11.6 0 0 0 12 .7Z"
+            />
+          </svg>
+        </a>
       </header>
       <div id="notice" tabindex="-1" role="alert"></div>
       <div hidden id="progress" role="status">Working…</div>
@@ -833,8 +880,10 @@
           <div id="tokens" class="stack" hidden>
             <h1>MCP tokens</h1>
             <p>
-              Create a separate token to connect an MCP client. It grants access
-              to your account. Keep it private and never paste it in chat.
+              Only connect clients you trust. A token lets them read your saved
+              addresses, change your cart, tighten preferences and cancel
+              eligible orders. Checkout still needs browser approval. Tokens
+              expire in seven days. Never paste a token into chat.
             </p>
             <form id="issue" class="stack">
               <label
@@ -911,6 +960,9 @@
           </div>
         </aside>
       </main>
+      <footer>
+        <span>Built by Kabir Nagdev</span>
+      </footer>
     </div>
     <script>
       const el = (id) => document.getElementById(id),

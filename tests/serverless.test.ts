@@ -211,3 +211,33 @@ test("MCP initialization failure returns a retryable chat error before any tools
     await app.close();
   }
 });
+
+test("MCP requests share the account limit across tokens and reset next minute", async () => {
+  const app = Fastify();
+  const time = vi.spyOn(Date, "now").mockReturnValue(60000);
+  try {
+    const dispatch = ordering(
+      app,
+      {} as Pool,
+      "https://twiggy.invalid",
+      "",
+      async () => "test",
+    );
+    const send = (token: string) =>
+      dispatch(
+        "Bearer " + token,
+        new Headers({
+          "content-type": "application/json",
+          accept: "application/json, text/event-stream",
+        }),
+        JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }),
+      );
+    for (let i = 0; i < 120; i++) expect((await send("mock")).status).toBe(200);
+    expect((await send("second")).status).toBe(429);
+    time.mockReturnValue(120000);
+    expect((await send("second")).status).toBe(200);
+  } finally {
+    time.mockRestore();
+    await app.close();
+  }
+});
