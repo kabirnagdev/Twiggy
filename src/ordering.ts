@@ -391,16 +391,25 @@ export function ordering(
   login: (body: Credentials) => Promise<string>,
   clock = () => new Date(),
 ) {
+  const dispatch = async (
+    auth: string | undefined,
+    headers: Headers,
+    body: string,
+  ) => {
+    const user = await identify(db, auth);
+    if (!user)
+      return Response.json(
+        { error: "Reconnect with a valid API token." },
+        { status: 401, headers: { "WWW-Authenticate": "Bearer" } },
+      );
+    const handler = createMcpHandler(() => serverFor(db, user, origin, clock));
+    return handler.fetch(
+      new Request(origin + "/mcp", { method: "POST", headers, body }),
+    );
+  };
   app.post("/mcp", async (req, res) => {
     if (req.headers.origin && req.headers.origin !== origin)
       return res.code(403).send({ error: "Invalid origin" });
-    const user = await identify(db, req.headers.authorization);
-    if (!user)
-      return res
-        .header("WWW-Authenticate", "Bearer")
-        .code(401)
-        .send({ error: "Reconnect with a valid API token." });
-    const handler = createMcpHandler(() => serverFor(db, user, origin, clock));
     const headers = new Headers();
     for (const [key, value] of Object.entries(req.headers)) {
       if (
@@ -410,12 +419,10 @@ export function ordering(
       )
         headers.set(key, value);
     }
-    const response = await handler.fetch(
-      new Request(origin + "/mcp", {
-        method: "POST",
-        headers,
-        body: JSON.stringify(req.body),
-      }),
+    const response = await dispatch(
+      req.headers.authorization,
+      headers,
+      JSON.stringify(req.body),
     );
     response.headers.forEach((v, k) => res.header(k, v));
     return res.code(response.status).send(await response.text());
@@ -566,4 +573,5 @@ export function ordering(
       }
     });
   });
+  return dispatch;
 }

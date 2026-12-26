@@ -283,7 +283,10 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
       t,
     );
   const menuRequest = /\bmenus?\b/.test(t);
-  const browsing = menuRequest || (budget !== undefined && !saveBudget);
+  const browsing =
+    /\bsomething spicy\b/.test(t) ||
+    menuRequest ||
+    (budget !== undefined && !saveBudget);
   if (budget !== undefined && (!Number.isSafeInteger(budget) || budget < 0))
     return "What price should I use?";
   if (browsing) {
@@ -604,6 +607,16 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
           ? ""
           : " within your saved budget of " +
             price(cart.constraints.budget_paise)) +
+      " among open restaurants in " +
+      cart.constraints.city +
+      " matching " +
+      [
+        spicy ? "spice level 4 or higher" : "",
+        cart.constraints.diet,
+        ...cart.constraints.exclude.map((x: string) => "no " + x),
+      ]
+        .filter(Boolean)
+        .join(", ") +
       ". What else would you like?"
     );
   if (
@@ -618,7 +631,7 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
   }
   if (/\b(show|find|suggest|recommend|list)\b/.test(t))
     return choose(data.matches.slice(0, 5), undefined, count);
-  if (data.matches.length === 1 || (spicy && !query))
+  if (data.matches.length === 1)
     return apply(data.matches[0].dish_id, undefined, count);
   return choose(data.matches.slice(0, 5), undefined, count);
 }
@@ -627,6 +640,7 @@ export function genie(
   app: FastifyInstance,
   begin: ReturnType<typeof conversations>,
   hosted = false,
+  dispatch?: ReturnType<typeof import("./ordering.ts").ordering>,
 ) {
   app.get("/cuisines.jpg", async (_req, res) =>
     res
@@ -676,6 +690,8 @@ export function genie(
       "x-accel-buffering": "no",
     });
     const send: Send = (event) => res.raw.write(JSON.stringify(event) + "\n");
+    let stage = "connect",
+      mutation = false;
     try {
       await client.connect(
         new StreamableHTTPClientTransport(
@@ -685,7 +701,7 @@ export function genie(
               : "http://127.0.0.1:" + port + "/mcp",
           ),
           {
-            // Fastify injection traverses the actual /mcp auth and SDK handler.
+            // Use the shared MCP handler on Vercel. Standalone tests may inject the route.
             // Never send the user's bearer to a public host or follow redirects.
             fetch: internal
               ? async (url, init) => {
@@ -695,6 +711,10 @@ export function genie(
                   )
                     return new Response(null, { status: 405 });
                   const headers = new Headers(init.headers);
+                  if (dispatch && typeof init.body === "string") {
+                    headers.delete("authorization");
+                    return dispatch(auth, headers, init.body);
+                  }
                   headers.set("authorization", auth);
                   const response = await app.inject({
                     method: "POST",
@@ -720,6 +740,16 @@ export function genie(
         ),
       );
       const call: Call = async (name, args = {}) => {
+        stage = name;
+        if (
+          ![
+            "view_cart",
+            "search_restaurants",
+            "get_menu",
+            "track_order",
+          ].includes(name)
+        )
+          mutation = true;
         send({ tool: name });
         const r = await client.callTool({ name, arguments: args });
         if (r.isError) {
@@ -766,19 +796,35 @@ export function genie(
           send({ delta: chunk });
       }
     } catch (e) {
+      if (!(e instanceof ToolError))
+        console.error("Genie request failed", {
+          stage,
+          kind: e instanceof Error ? e.name : "unknown",
+          status:
+            e instanceof Error && "code" in e && typeof e.code === "number"
+              ? e.code
+              : undefined,
+        });
       send({
         error:
           e instanceof ToolError
             ? e.message
-            : "I couldn’t verify the result. Check the cart or order history before retrying.",
+            : !mutation
+              ? stage === "connect"
+                ? "Genie couldn’t connect to the menu service. Retry your message."
+                : stage === "view_cart"
+                  ? "Couldn’t load your saved preferences and cart. Retry your message."
+                  : "Menu search failed. Retry your message."
+              : "I couldn’t verify the result. Check the cart or order history before retrying.",
       });
     } finally {
       try {
         await session.finish(state);
       } catch {
         send({
-          error:
-            "The conversation expired. Check your cart and order history before retrying.",
+          error: !mutation
+            ? "Conversation expired. Please repeat your search."
+            : "The conversation expired. Check your cart and order history before retrying.",
         });
       }
       res.raw.end();

@@ -96,8 +96,15 @@ export function build(
     ]);
     return login.user.id;
   }
-  ordering(app, db, new URL(baseURL).origin, secret, authenticate, clock);
-  genie(app, conversations(db), hosted);
+  const dispatch = ordering(
+    app,
+    db,
+    new URL(baseURL).origin,
+    secret,
+    authenticate,
+    clock,
+  );
+  genie(app, conversations(db), hosted, dispatch);
   app.post("/api/login", async (req, res) => {
     return res.send(
       await issue(db, await authenticate(credentials.parse(req.body))),

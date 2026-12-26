@@ -50,7 +50,15 @@
         gap: 12px;
         flex-wrap: wrap;
       }
+      html {
+        scroll-padding-top: 135px;
+      }
       header {
+        position: sticky;
+        top: 0;
+        z-index: 20;
+        background: var(--cream);
+        padding-block: 8px;
         justify-content: space-between;
         margin-bottom: 28px;
       }
@@ -88,8 +96,8 @@
       }
       aside {
         position: sticky;
-        top: 20px;
-        max-height: calc(100dvh - 40px);
+        top: 102px;
+        max-height: calc(100dvh - 124px);
         overflow: auto;
       }
       h1,
@@ -608,7 +616,7 @@
           <details id="account">
             <summary>Account ▾</summary>
             <div>
-              <button data-page="settings">Preferences</button
+              <button data-page="settings">Preferences & settings</button
               ><button data-page="orders">My orders</button
               ><button data-page="tokens">MCP tokens</button
               ><button id="logout">Sign out</button>
@@ -671,8 +679,9 @@
           <div id="settings" hidden class="stack">
             <h1>Delivery & preferences</h1>
             <p class="note">
-              Set your delivery location, food restrictions and per-order limit.
-              Changes apply to your whole cart.
+              Saved diet, allergies and budget come from your profile. Genie can
+              add newly declared allergies. To remove one, uncheck it and
+              confirm the change. Changes apply to your whole cart.
             </p>
             <form id="profile" class="stack">
               <label
@@ -799,7 +808,7 @@
           <div hidden id="menu" class="stack"></div>
           <div hidden id="chat" class="stack">
             <h1>Ask Genie</h1>
-            <div id="history" aria-live="polite" tabindex="0">
+            <div id="history" role="log" aria-live="polite" tabindex="0">
               <p>
                 What would you like? Try “something spicy under ₹300” or ask me
                 to review your cart.
@@ -991,7 +1000,11 @@
           });
         } catch {
           throw Error(
-            "Connection lost. Check your cart or order history before retrying.",
+            path === "chat" &&
+              body?.message &&
+              !/^(yes|confirm|place)/i.test(body.message)
+              ? "Connection lost. Retry your message."
+              : "Connection lost. Check your cart or order history before retrying.",
           );
         }
         if (r.ok && path === "chat") return r;
@@ -1170,6 +1183,16 @@
         delete p.password;
         form("profile").password.value = "";
         p.exclude = d.getAll("exclude");
+        const removed = (account.profile?.exclude ?? []).filter(
+          (x) => !p.exclude.includes(x),
+        );
+        if (
+          removed.length &&
+          !confirm(
+            "Remove saved allergy restrictions for " + removed.join(", ") + "?",
+          )
+        )
+          return navigate("settings");
         p.budget_paise =
           p.budget === "" ? null : Math.round(Number(p.budget) * 100);
         delete p.budget;
@@ -1469,12 +1492,32 @@
       submit("ask", async () => {
         const input = form("ask")[0],
           text = input.value.trim();
+        if (!text) {
+          say("Enter a message to send.");
+          return;
+        }
         if (text) {
           input.value = "";
           await send(text);
         }
       });
       async function send(message) {
+        const history = el("history");
+        try {
+          await streamMessage(message);
+        } catch (e) {
+          if (!session) return;
+          const reason =
+            e instanceof TypeError || e instanceof SyntaxError
+              ? "Reply interrupted. Please retry."
+              : e.message;
+          node(history, "p", reason);
+          say(reason);
+        } finally {
+          history.scrollTop = history.scrollHeight;
+        }
+      }
+      async function streamMessage(message) {
         const log = el("history"),
           review = el("review"),
           trace = el("trace");
@@ -1501,7 +1544,10 @@
               trace.textContent +=
                 (trace.textContent ? " → " : "Tools · ") + data.tool;
             if ("cart" in data) render(data.cart);
-            if (data.error) say(data.error);
+            if (data.error) {
+              node(log, "p", data.error);
+              say(data.error);
+            }
             if (data.delta) {
               reply ??= node(log, "p", "");
               reply.textContent += data.delta;
@@ -1530,6 +1576,8 @@
             log.scrollTop = log.scrollHeight;
           }
         }
+        if (typeof message === "string" && !reply && !el("notice").textContent)
+          throw Error("Genie returned no reply. Please retry.");
         if (
           screen === "chat" &&
           !review.children.length &&

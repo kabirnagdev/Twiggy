@@ -121,6 +121,10 @@ try {
     await ready();
   };
   await click("#signup");
+  await click("#signin");
+  await click("#toggle");
+  await click("#toggle");
+  await click("#signup");
   await p.fill("#login [name=name]", "Browser Test");
   await login();
   await p.fill("[name=address]", "Local test address");
@@ -141,7 +145,27 @@ try {
   await login();
   await p.locator("#results article button").first().waitFor();
   await shots("browse");
+  await click("#flavours button");
+  await ready();
+  await click("#filters button[type=reset]");
+  await ready();
+  await click("#filters button:not([type=reset])");
+  await ready();
   await click("#results article button");
+  await ready();
+  await click("#menu > button");
+  await ready();
+  await click("#results article button");
+  await ready();
+  await click("#menu article button");
+  await ready();
+  await click("#jump");
+  await click(".controls button[aria-label^=Remove]");
+  await ready();
+  await click("#menu article button");
+  await ready();
+  p.once("dialog", (d) => d.accept());
+  await click("#clear");
   await ready();
   await click("#menu article button");
   await ready();
@@ -177,12 +201,57 @@ try {
   await click("#orders article button");
   await ready();
   await p.getByText("Cancel order", { exact: true }).waitFor();
+  p.once("dialog", (d) => d.dismiss());
+  await p.getByText("Cancel order", { exact: true }).click();
+  await ready();
   now += 120000;
   await click("#orders > button");
   await ready();
   await click("#orders article button");
   await ready();
   await p.getByText(/placed → accepted → preparing/).waitFor();
+  await account('[data-page="settings"]');
+  await ready();
+  await p.selectOption("#profile [name=city]", "Delhi");
+  await p.check("#profile [value=dairy]");
+  await p.fill("#profile [name=password]", password);
+  await click("#profile button");
+  await ready();
+  await click('[data-page="chat"]');
+  await ready();
+  const ask = async (message) => {
+    await p.fill("#ask input", message);
+    await click("#ask button");
+    await p.locator("#progress").waitFor({ state: "hidden" });
+  };
+  for (const message of ["something spicy under ₹300", "something spicy"]) {
+    await ask(message);
+    await ready();
+    assert.match(
+      await p.locator("#history p").last().innerText(),
+      /Schezwan Fried Rice/,
+    );
+    assert.match(await p.locator("#limits").innerText(), /Avoid dairy/);
+    assert.equal(
+      await p.locator("#trace").innerText(),
+      "Tools · view_cart → search_restaurants",
+    );
+    assert.equal(await p.locator("#lines .line").count(), 0);
+  }
+  await p.route("**/api/chat", (r) => r.abort(), { times: 1 });
+  await ask("something spicy");
+  assert.match(
+    await p.locator("#history p").last().innerText(),
+    /Retry your message/,
+  );
+  await ask("something spicy under ₹1");
+  await ready();
+  assert.match(
+    await p.locator("#history p").last().innerText(),
+    /No eligible match.*no dairy/,
+  );
+  await click('[data-page="browse"]');
+  await ready();
   await account('[data-page="tokens"]');
   await ready();
   await p.fill("#issue input", password);
@@ -204,6 +273,11 @@ try {
   await click("#issue button");
   await ready();
   await p.locator("#issued code").waitFor();
+  await click("#issued button");
+  await ready();
+  await p.fill("#issue input", password);
+  await click("#issue button");
+  await ready();
   await query(
     "UPDATE api_tokens SET issued_at=now()-interval '2 days',expires_at=now()-interval '1 day' WHERE id<>(SELECT id FROM api_tokens ORDER BY issued_at DESC LIMIT 1)",
   );

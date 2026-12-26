@@ -79,6 +79,8 @@ test("Genie makes real HTTP MCP calls, keeps constraints across sessions, and ne
     expect((await edit(reduced.cart, 0)).cart.items).toHaveLength(0);
     for (const message of [
       "something spicy under 300",
+      "something spicy under ₹300",
+      "something spicy",
       "whats on menu",
       "show menu",
       "something under 200",

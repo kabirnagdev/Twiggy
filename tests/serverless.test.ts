@@ -181,3 +181,33 @@ test("existing installations keep cart data on the revision and chat migration",
     await db.close();
   }
 }, 30000);
+
+test("MCP initialization failure returns a retryable chat error before any tools", async () => {
+  const app = Fastify();
+  const finish = vi.fn(async () => {});
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    genie(
+      app,
+      async () => ({ state: {}, finish }),
+      true,
+      async () => {
+        throw Error("private diagnostic marker");
+      },
+    );
+    const result = await app.inject({
+      method: "POST",
+      url: "/api/chat",
+      headers: { authorization: "Bearer mock" },
+      payload: { message: "something spicy under ₹300" },
+    });
+    expect(result.statusCode).toBe(200);
+    expect(JSON.parse(result.body).error).toMatch(/connect.*Retry/);
+    expect(result.body).not.toMatch(/order history|private diagnostic|tool/);
+    expect(JSON.stringify(log.mock.calls)).not.toContain("private diagnostic");
+    expect(finish).toHaveBeenCalledOnce();
+  } finally {
+    log.mockRestore();
+    await app.close();
+  }
+});
