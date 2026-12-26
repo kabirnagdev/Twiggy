@@ -56,56 +56,6 @@ const known: Record<string, RegExp> = {
 };
 const match = (name: string, query: string) =>
   name.toLowerCase().includes(query.toLowerCase());
-const intent = z.strictObject({
-  action: z.enum(["add", "swap", "set", "remove", "preview", "ask"]),
-  dish: z.string().optional(),
-  target: z.string().optional(),
-  quantity: z.int().positive().optional(),
-  question: z.string().optional(),
-});
-// Optional language parser. No bearer credentials, catalogue data or purchase authority.
-async function interpret(text: string) {
-  if (!process.env.GENIE_MODEL || !process.env.GENIE_LLM_URL) return;
-  const prompt = readFileSync(new URL("./system.txt", import.meta.url), "utf8");
-  const response = await fetch(process.env.GENIE_LLM_URL, {
-    method: "POST",
-    signal: AbortSignal.timeout(12000),
-    headers: {
-      "content-type": "application/json",
-      ...(process.env.GENIE_LLM_KEY
-        ? { authorization: "Bearer " + process.env.GENIE_LLM_KEY }
-        : {}),
-    },
-    body: JSON.stringify({
-      model: process.env.GENIE_MODEL,
-      messages: [
-        { role: "system", content: prompt },
-        { role: "user", content: text },
-      ],
-      tools: [
-        {
-          type: "function",
-          function: {
-            name: "interpret_request",
-            parameters: z.toJSONSchema(intent),
-          },
-        },
-      ],
-      tool_choice: {
-        type: "function",
-        function: { name: "interpret_request" },
-      },
-    }),
-  });
-  if (!response.ok) throw Error("Parser failed");
-  return intent.parse(
-    JSON.parse(
-      (await response.json()).choices[0].message.tool_calls[0].function
-        .arguments,
-    ),
-  );
-}
-
 export async function turn(text: string, state: State, call: Call, send: Send) {
   let t = text
     .trim()
@@ -439,34 +389,12 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
   const swap =
     /\b(swap|replace|switch)\b/.test(t) || (!q && /\bchange\b/.test(t));
   const remove = /\b(remove|delete|drop)\b/.test(t);
-  const fallback =
-    !browsing &&
-    !meal &&
-    !id &&
-    !q &&
-    !swap &&
-    !remove &&
-    !state.targetQuantity &&
-    !/\b(add|order|find|show|suggest|want|get me)\b/.test(t)
-      ? await interpret(t)
-      : undefined;
-  if (fallback?.action === "preview") return preview();
-  if (fallback?.action === "ask") return "What would you like to order?";
   if (/^(add|order|swap|replace|remove|delete)\b/.test(t))
     state.targetQuantity = undefined;
-  const amount = q
-    ? (numbers[q] ?? Number(q))
-    : (state.targetQuantity ??
-      (fallback?.action === "set" ? fallback.quantity : undefined));
+  const amount = q ? (numbers[q] ?? Number(q)) : state.targetQuantity;
   state.targetQuantity = undefined;
-  if (
-    amount !== undefined ||
-    remove ||
-    swap ||
-    fallback?.action === "swap" ||
-    fallback?.action === "remove"
-  ) {
-    const target = fallback?.target ?? t.split(/\s+(?:for|with|to)\s+/)[0];
+  if (amount !== undefined || remove || swap) {
+    const target = t.split(/\s+(?:for|with|to)\s+/)[0];
     const candidates = lines.filter(
       (l) =>
         target.includes(l.dish_id.toLowerCase()) ||
@@ -494,13 +422,13 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
       version: cart.version,
       item_id: line.item_id,
     };
-    if (swap || fallback?.action === "swap") {
+    if (swap) {
       const menu = await call("get_menu", {
         restaurant_id: cart.restaurant_id,
       });
-      const desired =
-        fallback?.dish ??
-        t.split(/\s+(?:for|with|to)\s+/)[1]?.replace(/^(a|an|the) /, "");
+      const desired = t
+        .split(/\s+(?:for|with|to)\s+/)[1]
+        ?.replace(/^(a|an|the) /, "");
       const less = /less spicy|milder/.test(t);
       const alternatives = menu.dishes.filter(
         (i: Data) =>
@@ -524,7 +452,7 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
     update(
       await call("edit_cart", {
         ...edit,
-        action: remove || fallback?.action === "remove" ? "remove" : "set",
+        action: remove ? "remove" : "set",
         quantity: amount,
       }),
     );
@@ -537,9 +465,7 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
     t.match(
       /\bfor\s+(\d+|one|two|three|four|five|six|seven|eight|nine|ten)(?:\s+(?:people|persons|servings))?$/,
     )?.[1];
-  const count = quantity
-    ? (numbers[quantity] ?? Number(quantity))
-    : (fallback?.quantity ?? 1);
+  const count = quantity ? (numbers[quantity] ?? Number(quantity)) : 1;
   if (id && !/\b(show|tell|list|describe|check)\b/.test(t))
     return apply(id, t === id.toLowerCase() ? state.swap : undefined, count);
   const restaurant = t.match(/\br\d{3}\b/i)?.[0].toUpperCase();
@@ -559,32 +485,30 @@ export async function turn(text: string, state: State, call: Call, send: Send) {
         /\b(chinese|south indian|north indian|street food|seafood|healthy)\b/,
       )?.[1];
   const light = meal && /\blight\b/.test(t);
-  const query =
-    fallback?.dish ??
-    t
-      .replace(limit?.[0] ?? "", "")
-      .replace(
-        /\b(?:what['’]?s|what is|show me|please show me|can i see|show|browse|on|the|menus?|r\d{3})\b/g,
-        menuRequest ? "" : "$&",
-      )
-      .trim()
-      .replace(/^(please )?(add|order|show|find|suggest|get me|i want)\s+/, "")
-      .replace(
-        /^(\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an)\s+/,
-        "",
-      )
-      .split(/,|\s+(?:from|under|within|that|without|for|below|with no)\s+/)[0]
-      .replace(cuisine?.toLowerCase() ?? "", "")
-      .replace(
-        meal
-          ? /\b(light|breakfast|lunch|dinner|meal|desserts?|snacks?)\b/g
-          : /^$/,
-        "",
-      )
-      .replace(/\b(something|nice|vegetarian|veg|spicy|jain|food)\b/g, "")
-      .replace(/\bbiryanis\b/g, "biryani")
-      .replace(/\s+/g, " ")
-      .trim();
+  const query = t
+    .replace(limit?.[0] ?? "", "")
+    .replace(
+      /\b(?:what['’]?s|what is|show me|please show me|can i see|show|browse|on|the|menus?|r\d{3})\b/g,
+      menuRequest ? "" : "$&",
+    )
+    .trim()
+    .replace(/^(please )?(add|order|show|find|suggest|get me|i want)\s+/, "")
+    .replace(
+      /^(\d+|one|two|three|four|five|six|seven|eight|nine|ten|a|an)\s+/,
+      "",
+    )
+    .split(/,|\s+(?:from|under|within|that|without|for|below|with no)\s+/)[0]
+    .replace(cuisine?.toLowerCase() ?? "", "")
+    .replace(
+      meal
+        ? /\b(light|breakfast|lunch|dinner|meal|desserts?|snacks?)\b/g
+        : /^$/,
+      "",
+    )
+    .replace(/\b(something|nice|vegetarian|veg|spicy|jain|food)\b/g, "")
+    .replace(/\bbiryanis\b/g, "biryani")
+    .replace(/\s+/g, " ")
+    .trim();
   if (!query && !spicy && !restaurant && !meal && !cuisine && !browsing)
     return "What kind of food would you like?";
   const data = await call("search_restaurants", {

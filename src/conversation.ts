@@ -3,9 +3,9 @@ import { authenticatedToken } from "./domain.ts";
 
 // A short lease serializes turns across instances without reserving a database
 // connection during MCP or model calls. A new generation fences late writers.
-export function conversations(db: Pool) {
+export function conversations(db: Pool, allowEvaluation = false) {
   return async (authorization: string) => {
-    const token = await authenticatedToken(db, authorization);
+    const token = await authenticatedToken(db, authorization, allowEvaluation);
     if (!token) return "unauthorized";
     const keys = [token.user_id, token.id];
     const {

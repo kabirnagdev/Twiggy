@@ -22,6 +22,8 @@ const app = build(
   origin,
   undefined,
   () => new Date(now),
+  false,
+  "isolated-test",
 );
 let log = [];
 const post = (path, body, headers = {}) =>

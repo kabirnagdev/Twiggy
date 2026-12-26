@@ -8,16 +8,24 @@ export { filterMenu, openAt, eta } from "./catalog.ts";
 
 const digest = (token: string) => createHash("sha256").update(token).digest();
 
-export async function identify(db: Pool, header?: string) {
-  return (await authenticatedToken(db, header))?.user_id;
+export async function identify(
+  db: Pool,
+  header?: string,
+  allowEvaluation = false,
+) {
+  return (await authenticatedToken(db, header, allowEvaluation))?.user_id;
 }
 
-export async function authenticatedToken(db: Pool, header?: string) {
+export async function authenticatedToken(
+  db: Pool,
+  header?: string,
+  allowEvaluation = false,
+) {
   const token = /^Bearer (tg_[A-Za-z0-9_-]{43})$/i.exec(header ?? "")?.[1];
   if (!token) return;
   const result = await db.query<{ id: string; user_id: string }>(
-    "SELECT id,user_id FROM api_tokens WHERE digest=$1 AND revoked_at IS NULL AND expires_at>now()",
-    [digest(token)],
+    `SELECT id,user_id FROM api_tokens WHERE digest=$1 AND revoked_at IS NULL AND expires_at>now() AND ($2::boolean OR NOT EXISTS (SELECT 1 FROM "user" u WHERE u.id=api_tokens.user_id AND u.email=api_tokens.user_id || '@eval.invalid'))`,
+    [digest(token), allowEvaluation],
   );
   return result.rows[0];
 }
@@ -40,11 +48,10 @@ export async function createEvaluation(db: Pool, input: unknown) {
   const p = evalProfile.parse(input);
   const id = randomUUID();
   return atomic(db, async (tx) => {
-    await tx.query('INSERT INTO "user"(id,name,email,"createdAt","updatedAt") VALUES ($1,$2,$3,now(),now())', [
-      id,
-      "Evaluation",
-      id + "@eval.invalid",
-    ]);
+    await tx.query(
+      'INSERT INTO "user"(id,name,email,"createdAt","updatedAt") VALUES ($1,$2,$3,now(),now())',
+      [id, "Evaluation", id + "@eval.invalid"],
+    );
     await account(db, id, () => new Date()).save(
       {
         city: p.city,

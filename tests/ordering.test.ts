@@ -28,6 +28,8 @@ test("MCP ordering requires independent, owner-bound approval and revalidation",
     origin,
     undefined,
     () => new Date(ms),
+    false,
+    "isolated-test",
   );
   try {
     const account = async (name: string) => {
@@ -310,6 +312,41 @@ test("MCP ordering requires independent, owner-bound approval and revalidation",
       second = await create();
     expect(firstResponse.statusCode).toBe(200);
     expect(firstResponse.json().token === second.json().token).toBe(false);
+    const production = build(
+      pool,
+      randomBytes(32).toString("hex"),
+      "https://example.invalid",
+      undefined,
+      undefined,
+      true,
+    );
+    try {
+      const headers = { authorization: "Bearer " + firstResponse.json().token };
+      expect(
+        (
+          await production.inject({
+            method: "POST",
+            url: "/api/eval/token",
+            payload,
+          })
+        ).statusCode,
+      ).toBe(403);
+      for (const url of ["/api/chat", "/mcp", "/api/basket"]) {
+        const r = await production.inject(
+          url === "/api/basket"
+            ? { method: "GET", url, headers }
+            : {
+                method: "POST",
+                url,
+                headers,
+                payload: { message: "something spicy" },
+              },
+        );
+        expect(r.statusCode).toBe(401);
+      }
+    } finally {
+      await production.close();
+    }
     const fixture = await call("view_cart", {}, firstResponse.json().token);
     expect(fixture.constraints).toEqual({
       city: "Pune",

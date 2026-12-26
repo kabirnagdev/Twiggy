@@ -17,7 +17,6 @@ flowchart LR
   Review --> Domain
   Domain --> DB[(PostgreSQL 17)]
   Auth --> DB
-  Agent -. optional interpretation .-> LLM[Configured model endpoint]
 ```
 
 One Fastify process hosts the routes, UI and agent. [factory.ts](src/factory.ts) wires authentication and routes. [ordering.ts](src/ordering.ts) adapts the official MCP SDK to POST requests. [genie.ts](src/genie.ts) translates messages to tool calls and streams newline-delimited JSON events. On Vercel or without a listening port, the SDK sends POST requests directly to the authenticated MCP handler shared with the external /mcp route. Local listeners use loopback HTTP. Both paths forward the caller’s authorization header. The agent performs commerce operations only through MCP.
@@ -70,14 +69,14 @@ The database trigger `enforce_transition` checks history inserts. Only `placed` 
 | Threat | Control and residual risk |
 |---|---|
 | Cross-user IDs and stolen tokens | Identify the bearer by digest, expiry and revocation before binding services. Owner-qualified SQL and composite foreign keys prevent accidental joins across owners. A stolen valid token still grants its owner's API privileges. |
-| Injected catalogue instructions | Names and descriptions are display data. Search can match text. Ordering uses IDs and structured attributes. The controller does not send catalogue results to the optional interpreter. External clients still must treat tool text as untrusted. |
+| Injected catalogue instructions | Names and descriptions are display data. Search can match text. Ordering uses IDs and structured attributes. External clients still must treat tool text as untrusted. |
 | Hidden ingredients or surprise charges | Check dishes and selected extras, possible traces, diet, opening and availability. Unknown allergen data blocks checkout. Sesame exclusions also require explicit verification. Compare the final fee-inclusive amount against the saved budget. These checks depend on catalogue accuracy. |
 | Forged approval, stale prices and duplicate submissions | Separate browser authentication, signed review stages, quote expiry, snapshot checks, transactional locks and unique order keys. Protect the application secret and the browser session. |
-| Untrusted network or provider | Compose publishes HTTP only on host loopback. PostgreSQL has no published host port. The optional interpreter receives user text and the system prompt. Do not enter credentials in chat. |
+| Untrusted network or provider | Compose publishes HTTP only on host loopback. PostgreSQL has no published host port. Genie has no external model integration. Do not enter credentials in chat. |
 
 ## Trade-offs
 
-A single process and one database keep the demo small. Loopback MCP adds serialization overhead but exercises the external tool boundary. Database snapshots and row revisions can invalidate a quote after a harmless update. Persisting state adds database writes. The lease fences conversation writes, while cart revisions and quote locks protect individual commerce operations. A turn and its tool calls are separate transactions. The deterministic controller costs no model tokens and handles a limited vocabulary. Setting `GENIE_MODEL` and `GENIE_LLM_URL` enables optional function calling for some unrecognized requests. `GENIE_LLM_KEY` supplies a provider credential if needed. The [prompt](src/system.txt) is separate from the purchase controls.
+A single process and one database keep the demo small. Loopback MCP adds serialization overhead but exercises the external tool boundary. Database snapshots and row revisions can invalidate a quote after a harmless update. Persisting state adds database writes. The lease fences conversation writes, while cart revisions and quote locks protect individual commerce operations. A turn and its tool calls are separate transactions. The deterministic controller costs no model tokens and handles a limited vocabulary.
 
 ## Known limits
 
@@ -91,6 +90,6 @@ A single process and one database keep the demo small. Loopback MCP adds seriali
 
 The MCP tools `track_order` and `cancel_order` use the authenticated owner's order service. Checking an order advances its simulated status according to elapsed time. Cancellation checks the current state before applying the transition.
 
-`POST /api/eval/token` issues a one-hour bearer token for a fresh passwordless test user. The per-process rate limit resets on restart and does not coordinate across instances. Browser approval requires a registered account.
+`POST /api/eval/token` returns 403 in the deployed app and normal local runs. Only isolated test builds can issue or accept evaluation tokens. Public MCP clients need a registered account and a personal token. Graders that require anonymous token issuance will need the isolated test setup.
 
 Existing databases need [migration 002](migrations/002-vegan.sql) to save the vegan diet. The catalog lacks verified vegan ingredient data, so the server blocks ordering under that constraint.

@@ -26,9 +26,6 @@ services:
       BASE_URL: http://127.0.0.1:${TWIGGY_PORT:-3000}
       HOST: 0.0.0.0
       NODE_ENV: production
-      GENIE_MODEL: ${GENIE_MODEL:-}
-      GENIE_LLM_URL: ${GENIE_LLM_URL:-}
-      GENIE_LLM_KEY: ${GENIE_LLM_KEY:-}
     command: ["sh", "-ec", "node src/bootstrap.ts && exec node src/main.ts"]
     ports:
       - "127.0.0.1:${TWIGGY_PORT:-3000}:3000"

@@ -64,13 +64,7 @@ A quote expires after ten minutes. Changes to the cart, prices, profile or addre
 
 ### Evaluation endpoint
 
-`POST /api/eval/token` creates a fresh test identity. Example request body
-
-```json
-{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":500}
-```
-
-The response has a `token` field. The budget here is in rupees. MCP money fields are integer paise. Supported evaluation diets are `veg`, `jain`, `eggetarian` and `nonveg`. Test tokens expire in one hour. These identities have no password and cannot complete browser approval. Use a registered test account for end-to-end checkout. The endpoint limits creation to 60 requests per minute per process.
+`POST /api/eval/token` returns 403 in the deployed app and normal local runs. Only isolated test builds can issue or accept evaluation tokens. Public MCP clients need a registered account and a personal token. Graders that require anonymous token issuance will need the isolated test setup.
 
 ## Tests and evaluation
 
@@ -109,4 +103,4 @@ For a fresh dedicated database only, use a direct TLS connection and run `npm ru
 
 ## AI usage log
 
-I used Codex for implementation, code review, browser tests, debugging the Vercel entry point and writing documentation. The cuisine images were generated with an image model. Genie uses a deterministic controller by default. Its [system prompt](src/system.txt) and optional language interpreter are separate from the checkout rules. The optional interpreter receives user messages when enabled.
+I used Codex for implementation, code review, browser tests, debugging the Vercel entry point and writing documentation. The cuisine images were generated with an image model. Genie processes messages locally with deterministic rules. It never calls a paid AI provider. Public traffic still uses hosting and database resources.

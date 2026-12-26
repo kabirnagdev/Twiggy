@@ -390,13 +390,14 @@ export function ordering(
   secret: string,
   login: (body: Credentials) => Promise<string>,
   clock = () => new Date(),
+  allowEvaluation = false,
 ) {
   const dispatch = async (
     auth: string | undefined,
     headers: Headers,
     body: string,
   ) => {
-    const user = await identify(db, auth);
+    const user = await identify(db, auth, allowEvaluation);
     if (!user)
       return Response.json(
         { error: "Reconnect with a valid API token." },

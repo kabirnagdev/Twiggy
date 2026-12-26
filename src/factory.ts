@@ -17,7 +17,9 @@ export function build(
   app = Fastify(serverOptions),
   clock = () => new Date(),
   hosted = false,
+  fixtures?: "isolated-test",
 ) {
+  const allowEvaluation = !hosted && fixtures === "isolated-test";
   const auth = betterAuth({
     database: db,
     secret,
@@ -72,6 +74,10 @@ export function build(
   let resetAt = 0,
     issued = 0;
   app.post("/api/eval/token", async (req, res) => {
+    if (!allowEvaluation)
+      return res
+        .code(403)
+        .send({ error: "Evaluation tokens disabled. Sign in to use Twiggy." });
     if (Date.now() >= resetAt) {
       resetAt = Date.now() + 60000;
       issued = 0;
@@ -103,8 +109,9 @@ export function build(
     secret,
     authenticate,
     clock,
+    allowEvaluation,
   );
-  genie(app, conversations(db), hosted, dispatch);
+  genie(app, conversations(db, allowEvaluation), hosted, dispatch);
   app.post("/api/login", async (req, res) => {
     return res.send(
       await issue(db, await authenticate(credentials.parse(req.body))),
@@ -114,7 +121,11 @@ export function build(
     async (api) => {
       api.decorateRequest("owner", "");
       api.addHook("onRequest", async (req, res) => {
-        const owner = await identify(db, req.headers.authorization);
+        const owner = await identify(
+          db,
+          req.headers.authorization,
+          allowEvaluation,
+        );
         if (!owner) return res.code(401).send({ error: "Unauthorized" });
         req.setDecorator("owner", owner);
       });
