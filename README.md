@@ -2,6 +2,8 @@
 
 [Try Twiggy](https://twiggy-eight-pi.vercel.app/) · [Architecture](ARCHITECTURE.md) · [Environment variables](.env.example)
 
+[![Architecture diagram of kabirnagdev/twiggy](https://gitdiagram.com/kabirnagdev/twiggy/diagram.png)](https://gitdiagram.com/kabirnagdev/twiggy?utm_source=readme&utm_medium=picture)
+
 Browse 120 restaurants and 3,000 dishes across six Indian cities, or tell Genie what you want. Try **“Something spicy under ₹300, no peanuts.”** You can also use the same catalog and cart from a signed-in MCP client.
 
 Orders are simulated. No money changes hands and no food gets delivered.
